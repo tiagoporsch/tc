@@ -1,0 +1,70 @@
+#include "lexer.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "util.h"
+
+static Token* new_token(TokenKind kind, char* start, char* end) {
+	Token* token = calloc(1, sizeof(Token));
+	token->kind = kind;
+	token->text = start;
+	token->length = end - start;
+	return token;
+}
+
+Token* tokenize(const char* path) {
+	FILE* file = fopen(path, "r");
+	if (file == nullptr)
+		error("could not open file '%s'", path);
+	fseek(file, 0, SEEK_END);
+	size_t length = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	char* contents = malloc(length + 1);
+	fread(contents, 1, length, file);
+	fclose(file);
+	contents[length] = '\0';
+
+	Token head, *tail = &head;
+	char* cursor = contents;
+	while (*cursor != '\0') {
+		if (isspace(*cursor)) {
+			cursor++;
+		} else if (isalpha(*cursor) || *cursor == '_') {
+			char* start = cursor;
+			while (isalnum(*cursor) || *cursor == '_') {
+				cursor++;
+			}
+
+			TokenKind kind = TOKEN_IDENTIFIER;
+			static char* keywords[] = { "fn", "return" };
+			for (size_t i = 0; i < countof(keywords); i++) {
+				if (strlen(keywords[i]) == (size_t) (cursor - start) && !strncmp(keywords[i], start, cursor - start)) {
+					kind = TOKEN_KEYWORD;
+					break;
+				}
+			}
+
+			tail = tail->next = new_token(kind, start, cursor);
+		} else if (ispunct(*cursor)) {
+			char* start = cursor;
+			cursor++;
+			tail = tail->next = new_token(TOKEN_PUNCTUATION, start, cursor);
+		} else if (isdigit(*cursor)) {
+			char* start = cursor;
+			uint64_t value = strtoull(cursor, &cursor, 10);
+			if (cursor == start)
+				error("invalid integer constant");
+
+			tail = tail->next = new_token(TOKEN_INTEGER, start, cursor);
+			tail->integer = value;
+		} else {
+			error("invalid token");
+		}
+	}
+	tail = tail->next = new_token(TOKEN_EOF, cursor, cursor);
+
+	return head.next;
+}
