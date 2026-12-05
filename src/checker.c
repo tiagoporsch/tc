@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "parser.h"
 #include "util.h"
 
 typedef struct Symbol Symbol;
@@ -172,6 +173,30 @@ static void check_expression(Expression* expression) {
       error("'+' needs i64 operands, but got %s and %s",
       	type_name(expression->left->type), type_name(expression->right->type)
       );
+    }
+    expression->type = &type_i64;
+    return;
+  case EXPRESSION_SUBTRACT:
+    check_expression(expression->left);
+    check_expression(expression->right);
+    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
+      error("'-' needs i64 operands, but got %s and %s", type_name(expression->left->type), type_name(expression->right->type));
+    }
+    expression->type = &type_i64;
+    return;
+  case EXPRESSION_MULTIPLY:
+    check_expression(expression->left);
+    check_expression(expression->right);
+    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
+      error("'*' needs i64 operands, but got %s and %s", type_name(expression->left->type), type_name(expression->right->type));
+    }
+    expression->type = &type_i64;
+    return;
+  case EXPRESSION_DIVIDE:
+    check_expression(expression->left);
+    check_expression(expression->right);
+    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
+      error("'/' needs i64 operands, but got %s and %s", type_name(expression->left->type), type_name(expression->right->type));
     }
     expression->type = &type_i64;
     return;

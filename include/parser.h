@@ -43,6 +43,9 @@ typedef enum {
   EXPRESSION_NEGATE,
 
   EXPRESSION_ADD,
+  EXPRESSION_SUBTRACT,
+  EXPRESSION_MULTIPLY,
+  EXPRESSION_DIVIDE,
 } ExpressionKind;
 struct Expression {
   Expression* next;
@@ -52,8 +55,8 @@ struct Expression {
   char* name; // VARIABLE, CALL
   Expression* arguments; // CALL?
   Expression* operand; // NEGATE
-  Expression* left; // ADD
-  Expression* right; // ADD
+  Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
 
   // Checker
   Type* type;

@@ -118,16 +118,39 @@ Expression* parse_unary(Token** cursor) {
   return parse_primary(cursor);
 }
 
-// unary ('+' unary)*
-Expression* parse_additive(Token** cursor) {
+// unary (('*' | '/') unary)*
+Expression* parse_multiplicative(Token** cursor) {
   Expression* expression = parse_unary(cursor);
 
-  while (optional(cursor, "+")) {
-    Expression* add = calloc(1, sizeof(Expression));
-    add->kind = EXPRESSION_ADD;
-    add->left = expression;
-    add->right = parse_unary(cursor);
-    expression = add;
+  while (peek(cursor, "*") || peek(cursor, "/")) {
+    Expression* binary = calloc(1, sizeof(Expression));
+    if (optional(cursor, "*")) {
+      binary->kind = EXPRESSION_MULTIPLY;
+    } else if (optional(cursor, "/")) {
+      binary->kind = EXPRESSION_DIVIDE;
+    }
+    binary->left = expression;
+    binary->right = parse_unary(cursor);
+    expression = binary;
+  }
+
+  return expression;
+}
+
+// multiplicative (('+' | '-') multiplicative)*
+Expression* parse_additive(Token** cursor) {
+  Expression* expression = parse_multiplicative(cursor);
+
+  while (peek(cursor, "+") || peek(cursor, "-")) {
+    Expression* binary = calloc(1, sizeof(Expression));
+    if (optional(cursor, "+")) {
+      binary->kind = EXPRESSION_ADD;
+    } else if (optional(cursor, "-")) {
+      binary->kind = EXPRESSION_SUBTRACT;
+    }
+    binary->left = expression;
+    binary->right = parse_multiplicative(cursor);
+    expression = binary;
   }
 
   return expression;

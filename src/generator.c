@@ -33,6 +33,9 @@ static void generate_address(Expression* expression) {
   case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADD:
+  case EXPRESSION_SUBTRACT:
+  case EXPRESSION_MULTIPLY:
+  case EXPRESSION_DIVIDE:
     break;
   }
   unreachable();
@@ -73,6 +76,30 @@ static void generate_expression(Expression* expression) {
     generate_expression(expression->right);
     pop("%rdi");
     emit("  add %%rdi, %%rax");
+    return;
+  case EXPRESSION_SUBTRACT:
+    generate_expression(expression->left);
+    push();
+    generate_expression(expression->right);
+    pop("%rdi");
+    emit("  xchgq %%rax, %%rdi");
+    emit("  sub %%rdi, %%rax");
+    return;
+  case EXPRESSION_MULTIPLY:
+    generate_expression(expression->left);
+    push();
+    generate_expression(expression->right);
+    pop("%rdi");
+    emit("  imul %%rdi, %%rax");
+    return;
+  case EXPRESSION_DIVIDE:
+    generate_expression(expression->left);
+    push();
+    generate_expression(expression->right);
+    pop("%rdi");
+    emit("  xchgq %%rax, %%rdi");
+    emit("  cqo");
+    emit("  idiv %%rdi");
     return;
   }
 }
