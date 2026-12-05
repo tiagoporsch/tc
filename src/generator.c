@@ -24,6 +24,20 @@ static void pop(const char* reg) {
   emit("  pop %s", reg);
 }
 
+static void generate_address(Expression* expression) {
+  switch (expression->kind) {
+  case EXPRESSION_VARIABLE:
+    emit("  lea %" PRId64 "(%%rbp), %%rax", expression->variable->offset);
+    return;
+  case EXPRESSION_LITERAL:
+  case EXPRESSION_CALL:
+  case EXPRESSION_NEGATE:
+  case EXPRESSION_ADD:
+    break;
+  }
+  unreachable();
+}
+
 static void generate_expression(Expression* expression) {
   switch (expression->kind) {
   case EXPRESSION_LITERAL:
@@ -79,6 +93,16 @@ static void generate_statement(Statement* statement) {
     case STATEMENT_VARIABLE:
       generate_expression(statement->expression);
       emit("  mov %%rax, %" PRId64 "(%%rbp)", statement->variable->offset);
+      break;
+    case STATEMENT_ASSIGNMENT:
+      generate_address(statement->target);
+      push();
+      generate_expression(statement->expression);
+      pop("%rdi");
+      emit("  mov %%rax, (%%rdi)");
+      break;
+    case STATEMENT_EXPRESSION:
+      generate_expression(statement->expression);
       break;
   }
 }

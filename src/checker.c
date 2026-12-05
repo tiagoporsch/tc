@@ -190,6 +190,8 @@ static bool check_statement_terminates(Statement* statement) {
   case STATEMENT_RETURN:
     return true;
   case STATEMENT_VARIABLE:
+  case STATEMENT_ASSIGNMENT:
+  case STATEMENT_EXPRESSION:
     return false;
   }
   unreachable();
@@ -229,6 +231,24 @@ static void check_statement(Statement* statement) {
     current_function->stack_size += 8;
     variable->offset = -current_function->stack_size;
     symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
+    return;
+  case STATEMENT_ASSIGNMENT:
+    check_expression(statement->target);
+    check_expression(statement->expression);
+    if (statement->target->kind != EXPRESSION_VARIABLE) {
+      error("can't assign to this expression");
+    }
+    if (!type_equals(statement->expression->type, statement->target->type)) {
+      error("can't assign %s to %s",
+        type_name(statement->expression->type), type_name(statement->target->type)
+      );
+    }
+    return;
+  case STATEMENT_EXPRESSION:
+    check_expression(statement->expression);
+    if (!type_equals(statement->expression->type, nullptr)) {
+      error("value of type %s is ignored", type_name(statement->expression->type));
+    }
     return;
   }
 }

@@ -65,14 +65,17 @@ typedef enum {
   STATEMENT_BLOCK,
   STATEMENT_RETURN,
   STATEMENT_VARIABLE,
+  STATEMENT_ASSIGNMENT,
+  STATEMENT_EXPRESSION,
 } StatementKind;
 struct Statement {
   Statement* next;
   StatementKind kind;
 
   Statement* statements; // BLOCK?
-  Expression* expression; // RETURN?, VARIABLE
+  Expression* expression; // RETURN?, VARIABLE, ASSIGNMENT, EXPRESSION
   Variable* variable; // VARIABLE
+  Expression* target; // ASSIGNMENT
 };
 
 struct Function {
