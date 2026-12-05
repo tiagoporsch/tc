@@ -3,7 +3,6 @@
 #include "lexer.h"
 
 typedef struct Literal Literal;
-typedef struct Identifier Identifier;
 typedef struct Variable Variable;
 typedef struct Expression Expression;
 typedef struct Statement Statement;
@@ -19,11 +18,6 @@ struct Literal {
   uint64_t integer; // INTEGER
 };
 
-struct Identifier {
-  char* text;
-  size_t length;
-};
-
 typedef struct Type Type;
 typedef enum {
   TYPE_I64,
@@ -34,7 +28,7 @@ struct Type {
 
 struct Variable {
   Variable* next;
-  Identifier* name;
+  char* name;
   Type* type;
 
   // Checker
@@ -55,7 +49,7 @@ struct Expression {
   ExpressionKind kind;
 
   Literal* literal; // LITERAL
-  Identifier* name; // VARIABLE, CALL
+  char* name; // VARIABLE, CALL
   Expression* arguments; // CALL?
   Expression* operand; // NEGATE
   Expression* left; // ADD
@@ -81,7 +75,7 @@ struct Statement {
 
 struct Function {
   Function* next;
-  Identifier* name;
+  char* name;
   Variable* parameters; // ?
   Type* type; // ?
   Statement* statement;

@@ -2,15 +2,14 @@
 #include "lexer.h"
 
 #include <assert.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "util.h"
 
-Expression* parse_expression(Token** cursor);
-
 static bool peek(Token** cursor, const char* text) {
-  return strlen(text) == (*cursor)->length && strncmp(text, (*cursor)->text, (*cursor)->length) == 0;
+  return !strcmp((*cursor)->text, text);
 }
 
 static void expect(Token** cursor, const char* text) {
@@ -18,6 +17,15 @@ static void expect(Token** cursor, const char* text) {
     error("expected %s", text);
   }
   *cursor = (*cursor)->next;
+}
+
+static char* expect_identifier(Token** cursor) {
+  if ((*cursor)->kind != TOKEN_IDENTIFIER) {
+    error("expected an identifier");
+  }
+  char* identifier = (*cursor)->text;
+  *cursor = (*cursor)->next;
+  return identifier;
 }
 
 static bool optional(Token** cursor, const char* text) {
@@ -42,20 +50,6 @@ Literal* parse_literal(Token** cursor) {
   error("expected a literal");
 }
 
-// identifier
-Identifier* parse_identifier(Token** cursor) {
-  Identifier* identifier = calloc(1, sizeof(Identifier));
-
-  if ((*cursor)->kind == TOKEN_IDENTIFIER) {
-    identifier->text = (*cursor)->text;
-    identifier->length = (*cursor)->length;
-    *cursor = (*cursor)->next;
-    return identifier;
-  }
-
-  error("expected an identifier");
-}
-
 // 'i64'
 Type* parse_type(Token** cursor) {
   Type* type = calloc(1, sizeof(Type));
@@ -67,6 +61,8 @@ Type* parse_type(Token** cursor) {
 
   error("expected a type");
 }
+
+Expression* parse_expression(Token** cursor);
 
 // '(' expression ')'
 // literal
@@ -88,7 +84,7 @@ Expression* parse_primary(Token** cursor) {
   }
 
   if ((*cursor)->kind == TOKEN_IDENTIFIER) {
-    expression->name = parse_identifier(cursor);
+    expression->name = expect_identifier(cursor);
     if (!optional(cursor, "(")) {
       expression->kind = EXPRESSION_VARIABLE;
       return expression;
@@ -172,7 +168,7 @@ Statement* parse_statement(Token** cursor) {
 // identifier ':' type
 Variable* parse_parameter(Token** cursor) {
   Variable* parameter = calloc(1, sizeof(Variable));
-  parameter->name = parse_identifier(cursor);
+  parameter->name = expect_identifier(cursor);
   expect(cursor, ":");
   parameter->type = parse_type(cursor);
   return parameter;
@@ -183,7 +179,7 @@ Function* parse_function(Token** cursor) {
   Function* function = calloc(1, sizeof(Function));
 
   expect(cursor, "fn");
-  function->name = parse_identifier(cursor);
+  function->name = expect_identifier(cursor);
   expect(cursor, "(");
   Variable head = {}, *tail = &head;
   if (!optional(cursor, ")")) {

@@ -14,7 +14,7 @@ typedef enum {
 struct Symbol {
   Symbol* next;
   SymbolKind kind;
-  Identifier* name;
+  char* name;
 
   Function* function; // FUNCTION
   Variable* variable; // VARIABLE
@@ -30,10 +30,6 @@ static Type type_i64 = { .kind = TYPE_I64 };
 
 static Scope* current_scope;
 static Function* current_function;
-
-static bool identifier_equals(Identifier* a, Identifier* b) {
-  return a->length == b->length && !strncmp(a->text, b->text, a->length);
-}
 
 static bool type_equals(Type* a, Type* b) {
   if (a == nullptr || b == nullptr) {
@@ -70,10 +66,10 @@ static void scope_leave() {
   current_scope = current_scope->parent;
 }
 
-static Symbol* symbol_declare(SymbolKind kind, Identifier* name) {
+static Symbol* symbol_declare(SymbolKind kind, char* name) {
   for (Symbol* s = current_scope->symbols; s != nullptr; s = s->next) {
-    if (identifier_equals(s->name, name)) {
-      error("'%.*s' is already declared", (int) name->length, name->text);
+    if (!strcmp(s->name, name)) {
+      error("'%s' is already declared", name);
     }
   }
 
@@ -85,15 +81,15 @@ static Symbol* symbol_declare(SymbolKind kind, Identifier* name) {
   return symbol;
 }
 
-static Symbol* symbol_lookup(Identifier* name) {
+static Symbol* symbol_lookup(char* name) {
   for (Scope* scope = current_scope; scope != nullptr; scope = scope->parent) {
     for (Symbol* s = scope->symbols; s != nullptr; s = s->next) {
-      if (identifier_equals(s->name, name)) {
+      if (!strcmp(s->name, name)) {
         return s;
       }
     }
   }
-  error("'%.*s' is not declared", (int) name->length, name->text);
+  error("'%s' is not declared", name);
 }
 
 static size_t count_variables(Variable* variables) {
@@ -124,7 +120,7 @@ static void check_expression(Expression* expression) {
   case EXPRESSION_VARIABLE: {
     Symbol* symbol = symbol_lookup(expression->name);
     if (symbol->kind != SYMBOL_VARIABLE) {
-      error("'%.*s' is not a variable", (int) expression->name->length, expression->name->text);
+      error("'%s' is not a variable", expression->name);
     }
     expression->variable = symbol->variable;
     expression->type = symbol->variable->type;
@@ -133,16 +129,14 @@ static void check_expression(Expression* expression) {
   case EXPRESSION_CALL: {
     Symbol* symbol = symbol_lookup(expression->name);
     if (symbol->kind != SYMBOL_FUNCTION) {
-      error("'%.*s' is not a function", (int) expression->name->length, expression->name->text);
+      error("'%s' is not a function", expression->name);
     }
     Function* function = symbol->function;
 
     size_t parameter_count = count_variables(function->parameters);
     size_t argument_count = count_expressions(expression->arguments);
     if (parameter_count != argument_count) {
-      error("'%.*s' takes %zu arguments, but got %zu",
-		    (int) function->name->length, function->name->text, parameter_count, argument_count
-      );
+      error("'%s' takes %zu arguments, but got %zu", function->name, parameter_count, argument_count);
     }
 
     Variable* parameter = function->parameters;
@@ -150,10 +144,8 @@ static void check_expression(Expression* expression) {
     for (; argument != nullptr; parameter = parameter->next, argument = argument->next) {
       check_expression(argument);
       if (!type_equals(argument->type, parameter->type)) {
-        error("parameter '%.*s' of '%.*s' is %s, but the argument is %s",
-	        (int) parameter->name->length, parameter->name->text,
-	        (int) function->name->length, function->name->text,
-	        type_name(parameter->type), type_name(argument->type)
+        error("parameter '%s' of '%s' is %s, but the argument is %s",
+	        parameter->name, function->name, type_name(parameter->type), type_name(argument->type)
 	      );
       }
     }
@@ -198,9 +190,8 @@ static void check_statement(Statement* statement) {
       type = statement->expression->type;
     }
     if (!type_equals(type, current_function->type)) {
-      error("function '%.*s' returns %s, but this returns %s",
-	      (int) current_function->name->length, current_function->name->text,
-	      type_name(current_function->type), type_name(type)
+      error("function '%s' returns %s, but this returns %s",
+	      current_function->name, type_name(current_function->type), type_name(type)
 	    );
     }
     return;

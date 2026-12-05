@@ -10,8 +10,8 @@
 static Token* new_token(TokenKind kind, char* start, char* end) {
 	Token* token = calloc(1, sizeof(Token));
 	token->kind = kind;
-	token->text = start;
-	token->length = end - start;
+	token->text = calloc(end - start + 1, 1);
+	memcpy(token->text, start, end - start);
 	return token;
 }
 

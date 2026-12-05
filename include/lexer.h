@@ -15,7 +15,6 @@ struct Token {
 	Token* next;
 	TokenKind kind;
 	char* text;
-	size_t length;
 
 	uint64_t integer; // INTEGER
 };

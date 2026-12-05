@@ -43,7 +43,7 @@ static void generate_expression(Expression* expression) {
       push();
       count++;
     }
-    emit("  call %.*s", (int) expression->function->name->length, expression->function->name->text);
+    emit("  call %s", expression->function->name);
     if (count > 0) {
       emit("  add $%zu, %%rsp", 8 * count);
     }
@@ -74,7 +74,7 @@ static void generate_statement(Statement* statement) {
       if (statement->expression != nullptr) {
         generate_expression(statement->expression);
       }
-      emit("  jmp .L.return.%.*s", (int) current_function->name->length, current_function->name->text);
+      emit("  jmp .L.return.%s", current_function->name);
       break;
   }
 }
@@ -83,15 +83,15 @@ static void generate_function(Function* function) {
   current_function = function;
 
   emit("  .text");
-  emit("  .globl %.*s", (int) function->name->length, function->name->text);
-  emit("  .type %.*s, @function", (int) function->name->length, function->name->text);
-  emit("%.*s:", (int) function->name->length, function->name->text);
+  emit("  .globl %s", function->name);
+  emit("  .type %s, @function", function->name);
+  emit("%s:", function->name);
   emit("  push %%rbp");
   emit("  mov %%rsp, %%rbp");
 
   generate_statement(function->statement);
 
-  emit(".L.return.%.*s:", (int) function->name->length, function->name->text);
+  emit(".L.return.%s:", function->name);
   emit("  mov %%rbp, %%rsp");
   emit("  pop %%rbp");
   emit("  ret");
