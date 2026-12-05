@@ -24,14 +24,20 @@ static void pop(const char* reg) {
   emit("  pop %s", reg);
 }
 
+static void generate_expression(Expression* expression);
+
 static void generate_address(Expression* expression) {
   switch (expression->kind) {
-  case EXPRESSION_VARIABLE:
+  case EXPRESSION_IDENTIFIER:
     emit("  lea %" PRId64 "(%%rbp), %%rax", expression->variable->offset);
+    return;
+  case EXPRESSION_DEREFERENCE:
+    generate_expression(expression->operand);
     return;
   case EXPRESSION_LITERAL:
   case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
+  case EXPRESSION_ADDRESS:
   case EXPRESSION_ADD:
   case EXPRESSION_SUBTRACT:
   case EXPRESSION_MULTIPLY:
@@ -50,9 +56,10 @@ static void generate_expression(Expression* expression) {
       return;
     }
     return;
-  case EXPRESSION_VARIABLE:
+  case EXPRESSION_IDENTIFIER:
     emit("  mov %" PRId64 "(%%rbp), %%rax", expression->variable->offset);
     return;
+
   case EXPRESSION_CALL: {
     size_t count = 0;
     for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
@@ -66,10 +73,19 @@ static void generate_expression(Expression* expression) {
     }
     return;
   }
+  case EXPRESSION_DEREFERENCE:
+    generate_expression(expression->operand);
+    emit("  mov (%%rax), %%rax");
+    return;
+
   case EXPRESSION_NEGATE:
     generate_expression(expression->operand);
     emit("  neg %%rax");
     return;
+  case EXPRESSION_ADDRESS:
+    generate_address(expression->operand);
+    return;
+
   case EXPRESSION_ADD:
     generate_expression(expression->left);
     push();
@@ -106,31 +122,31 @@ static void generate_expression(Expression* expression) {
 
 static void generate_statement(Statement* statement) {
   switch (statement->kind) {
-    case STATEMENT_BLOCK:
-      for (Statement* s = statement->statements; s != nullptr; s = s->next) {
-        generate_statement(s);
-      }
-      break;
-    case STATEMENT_RETURN:
-      if (statement->expression != nullptr) {
-        generate_expression(statement->expression);
-      }
-      emit("  jmp .L.return.%s", current_function->name);
-      break;
-    case STATEMENT_VARIABLE:
+  case STATEMENT_BLOCK:
+    for (Statement* s = statement->statements; s != nullptr; s = s->next) {
+      generate_statement(s);
+    }
+    break;
+  case STATEMENT_RETURN:
+    if (statement->expression != nullptr) {
       generate_expression(statement->expression);
-      emit("  mov %%rax, %" PRId64 "(%%rbp)", statement->variable->offset);
-      break;
-    case STATEMENT_ASSIGNMENT:
-      generate_address(statement->target);
-      push();
-      generate_expression(statement->expression);
-      pop("%rdi");
-      emit("  mov %%rax, (%%rdi)");
-      break;
-    case STATEMENT_EXPRESSION:
-      generate_expression(statement->expression);
-      break;
+    }
+    emit("  jmp .L.return.%s", current_function->name);
+    break;
+  case STATEMENT_VARIABLE:
+    generate_expression(statement->expression);
+    emit("  mov %%rax, %" PRId64 "(%%rbp)", statement->variable->offset);
+    break;
+  case STATEMENT_ASSIGNMENT:
+    generate_address(statement->target);
+    push();
+    generate_expression(statement->expression);
+    pop("%rdi");
+    emit("  mov %%rax, (%%rdi)");
+    break;
+  case STATEMENT_EXPRESSION:
+    generate_expression(statement->expression);
+    break;
   }
 }
 

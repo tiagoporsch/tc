@@ -21,9 +21,12 @@ struct Literal {
 typedef struct Type Type;
 typedef enum {
   TYPE_I64,
+  TYPE_POINTER,
 } TypeKind;
 struct Type {
   TypeKind kind;
+
+  Type* base;
 };
 
 struct Variable {
@@ -37,10 +40,13 @@ struct Variable {
 
 typedef enum {
   EXPRESSION_LITERAL,
-  EXPRESSION_VARIABLE,
+  EXPRESSION_IDENTIFIER,
+
   EXPRESSION_CALL,
+  EXPRESSION_DEREFERENCE,
 
   EXPRESSION_NEGATE,
+  EXPRESSION_ADDRESS,
 
   EXPRESSION_ADD,
   EXPRESSION_SUBTRACT,
@@ -52,15 +58,16 @@ struct Expression {
   ExpressionKind kind;
 
   Literal* literal; // LITERAL
-  char* name; // VARIABLE, CALL
+  char* name; // IDENTIFIER
+  Expression* callee; // CALL
   Expression* arguments; // CALL?
-  Expression* operand; // NEGATE
+  Expression* operand; // DEREFERENCE, NEGATE, ADDRESS
   Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
   Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
 
   // Checker
   Type* type;
-  Variable* variable; // VARIABLE
+  Variable* variable; // IDENTIFIER
   Function* function; // CALL
 };
 

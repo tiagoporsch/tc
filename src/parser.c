@@ -50,9 +50,16 @@ Literal* parse_literal(Token** cursor) {
   error("expected a literal");
 }
 
+// '*' type
 // 'i64'
 Type* parse_type(Token** cursor) {
   Type* type = calloc(1, sizeof(Type));
+
+  if (optional(cursor, "*")) {
+    type->kind = TYPE_POINTER;
+    type->base = parse_type(cursor);
+    return type;
+  }
 
   if (optional(cursor, "i64")) {
     type->kind = TYPE_I64;
@@ -67,7 +74,6 @@ Expression* parse_expression(Token** cursor);
 // '(' expression ')'
 // literal
 // identifier
-// identifier '(' (expression (',' expression)*)? ')'
 Expression* parse_primary(Token** cursor) {
   if (optional(cursor, "(")) {
     Expression* expression = parse_expression(cursor);
@@ -84,29 +90,55 @@ Expression* parse_primary(Token** cursor) {
   }
 
   if ((*cursor)->kind == TOKEN_IDENTIFIER) {
+    expression->kind = EXPRESSION_IDENTIFIER;
     expression->name = expect_identifier(cursor);
-    if (!optional(cursor, "(")) {
-      expression->kind = EXPRESSION_VARIABLE;
-      return expression;
-    }
-
-    expression->kind = EXPRESSION_CALL;
-    Expression head = {}, *tail = &head;
-    if (!optional(cursor, ")")) {
-      do {
-        tail = tail->next = parse_expression(cursor);
-      } while (optional(cursor, ","));
-      expect(cursor, ")");
-    }
-    expression->arguments = head.next;
     return expression;
   }
 
   error("expected an expression");
 }
 
+// primary postfix*
+//
+// postfix:
+//   '(' (expression (',' expression)*)? ')'
+//   '.' '*'
+Expression* parse_postfix(Token** cursor) {
+  Expression* expression = parse_primary(cursor);
+
+  while (true) {
+    if (optional(cursor, "(")) {
+      Expression* call = calloc(1, sizeof(Expression));
+      call->kind = EXPRESSION_CALL;
+      call->callee = expression;
+      Expression head = {}, *tail = &head;
+      if (!optional(cursor, ")")) {
+        do {
+          tail = tail->next = parse_expression(cursor);
+        } while (optional(cursor, ","));
+        expect(cursor, ")");
+      }
+      call->arguments = head.next;
+      expression = call;
+      continue;
+    }
+
+    if (optional(cursor, ".")) {
+      expect(cursor, "*");
+      Expression* dereference = calloc(1, sizeof(Expression));
+      dereference->kind = EXPRESSION_DEREFERENCE;
+      dereference->operand = expression;
+      expression = dereference;
+      continue;
+    }
+
+    return expression;
+  }
+}
+
 // '-' unary
-// primary
+// '&' unary
+// postfix
 Expression* parse_unary(Token** cursor) {
   if (optional(cursor, "-")) {
     Expression* expression = calloc(1, sizeof(Expression));
@@ -115,7 +147,14 @@ Expression* parse_unary(Token** cursor) {
     return expression;
   }
 
-  return parse_primary(cursor);
+  if (optional(cursor, "&")) {
+    Expression* expression = calloc(1, sizeof(Expression));
+    expression->kind = EXPRESSION_ADDRESS;
+    expression->operand = parse_unary(cursor);
+    return expression;
+  }
+
+  return parse_postfix(cursor);
 }
 
 // unary (('*' | '/') unary)*

@@ -1,6 +1,7 @@
 #include "checker.h"
 
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -42,8 +43,17 @@ static bool type_equals(Type* a, Type* b) {
   switch (a->kind) {
   case TYPE_I64:
     return true;
+  case TYPE_POINTER:
+    return type_equals(a->base, b->base);
   }
   unreachable();
+}
+
+static Type* type_pointer(Type* base) {
+  Type* type = calloc(1, sizeof(Type));
+  type->kind = TYPE_POINTER;
+  type->base = base;
+  return type;
 }
 
 static const char* type_name(Type* type) {
@@ -53,6 +63,11 @@ static const char* type_name(Type* type) {
   switch (type->kind) {
   case TYPE_I64:
     return "i64";
+  case TYPE_POINTER:
+    const char* base = type_name(type->base);
+    char* name = calloc(strlen(base) + 2, 1);
+    sprintf(name, "*%s", base);
+    return name;
   }
   unreachable();
 }
@@ -98,6 +113,7 @@ static Symbol* symbol_lookup(char* name) {
   }
   return symbol;
 }
+
 static size_t count_variables(Variable* variables) {
   size_t count = 0;
   for (Variable* v = variables; v != nullptr; v = v->next) {
@@ -114,6 +130,24 @@ static size_t count_expressions(Expression* expressions) {
   return count;
 }
 
+static bool check_expression_addressable(Expression* expression) {
+  switch (expression->kind) {
+  case EXPRESSION_IDENTIFIER:
+  case EXPRESSION_DEREFERENCE:
+    return true;
+  case EXPRESSION_LITERAL:
+  case EXPRESSION_CALL:
+  case EXPRESSION_NEGATE:
+  case EXPRESSION_ADDRESS:
+  case EXPRESSION_ADD:
+  case EXPRESSION_SUBTRACT:
+  case EXPRESSION_MULTIPLY:
+  case EXPRESSION_DIVIDE:
+    return false;
+  }
+  unreachable();
+}
+
 static void check_expression(Expression* expression) {
   switch (expression->kind) {
   case EXPRESSION_LITERAL:
@@ -123,7 +157,7 @@ static void check_expression(Expression* expression) {
       return;
     }
     unreachable();
-  case EXPRESSION_VARIABLE: {
+  case EXPRESSION_IDENTIFIER: {
     Symbol* symbol = symbol_lookup(expression->name);
     if (symbol->kind != SYMBOL_VARIABLE) {
       error("'%s' is not a variable", expression->name);
@@ -132,10 +166,14 @@ static void check_expression(Expression* expression) {
     expression->type = symbol->variable->type;
     return;
   }
-  case EXPRESSION_CALL:
-    Symbol* symbol = symbol_lookup(expression->name);
+
+  case EXPRESSION_CALL: {
+    if (expression->callee->kind != EXPRESSION_IDENTIFIER) {
+      error("only functions can be called");
+    }
+    Symbol* symbol = symbol_lookup(expression->callee->name);
     if (symbol->kind != SYMBOL_FUNCTION) {
-      error("'%s' is not a function", expression->name);
+      error("'%s' is not a function", expression->callee->name);
     }
     Function* function = symbol->function;
 
@@ -159,6 +197,15 @@ static void check_expression(Expression* expression) {
     expression->function = function;
     expression->type = function->type;
     return;
+  }
+  case EXPRESSION_DEREFERENCE:
+    check_expression(expression->operand);
+    if (expression->operand->type == nullptr || expression->operand->type->kind != TYPE_POINTER) {
+      error("'.*' needs a pointer, but got %s", type_name(expression->operand->type));
+    }
+    expression->type = expression->operand->type->base;
+    return;
+
   case EXPRESSION_NEGATE:
     check_expression(expression->operand);
     if (!type_equals(expression->operand->type, &type_i64)) {
@@ -166,37 +213,24 @@ static void check_expression(Expression* expression) {
     }
     expression->type = &type_i64;
     return;
+  case EXPRESSION_ADDRESS:
+    check_expression(expression->operand);
+    if (!check_expression_addressable(expression->operand)) {
+      error("can't take the address of this expression");
+    }
+    expression->type = type_pointer(expression->operand->type);
+    return;
+
   case EXPRESSION_ADD:
-    check_expression(expression->left);
-    check_expression(expression->right);
-    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
-      error("'+' needs i64 operands, but got %s and %s",
-      	type_name(expression->left->type), type_name(expression->right->type)
-      );
-    }
-    expression->type = &type_i64;
-    return;
   case EXPRESSION_SUBTRACT:
-    check_expression(expression->left);
-    check_expression(expression->right);
-    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
-      error("'-' needs i64 operands, but got %s and %s", type_name(expression->left->type), type_name(expression->right->type));
-    }
-    expression->type = &type_i64;
-    return;
   case EXPRESSION_MULTIPLY:
-    check_expression(expression->left);
-    check_expression(expression->right);
-    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
-      error("'*' needs i64 operands, but got %s and %s", type_name(expression->left->type), type_name(expression->right->type));
-    }
-    expression->type = &type_i64;
-    return;
   case EXPRESSION_DIVIDE:
     check_expression(expression->left);
     check_expression(expression->right);
     if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
-      error("'/' needs i64 operands, but got %s and %s", type_name(expression->left->type), type_name(expression->right->type));
+      error("binary expression needs i64 operands, but got %s and %s",
+        type_name(expression->left->type), type_name(expression->right->type)
+      );
     }
     expression->type = &type_i64;
     return;
@@ -231,7 +265,7 @@ static void check_statement(Statement* statement) {
     }
     scope_leave();
     return;
-  case STATEMENT_RETURN:
+  case STATEMENT_RETURN: {
     Type* type = nullptr;
     if (statement->expression != nullptr) {
       check_expression(statement->expression);
@@ -243,7 +277,8 @@ static void check_statement(Statement* statement) {
 	    );
     }
     return;
-  case STATEMENT_VARIABLE:
+  }
+  case STATEMENT_VARIABLE: {
     Variable* variable = statement->variable;
 
     check_expression(statement->expression);
@@ -257,12 +292,13 @@ static void check_statement(Statement* statement) {
     variable->offset = -current_function->stack_size;
     symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
     return;
+  }
   case STATEMENT_ASSIGNMENT:
     check_expression(statement->target);
-    check_expression(statement->expression);
-    if (statement->target->kind != EXPRESSION_VARIABLE) {
+    if (!check_expression_addressable(statement->target)) {
       error("can't assign to this expression");
     }
+    check_expression(statement->expression);
     if (!type_equals(statement->expression->type, statement->target->type)) {
       error("can't assign %s to %s",
         type_name(statement->expression->type), type_name(statement->target->type)
