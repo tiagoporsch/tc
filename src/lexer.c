@@ -39,7 +39,7 @@ Token* tokenize(const char* path) {
 			}
 
 			TokenKind kind = TOKEN_IDENTIFIER;
-			static char* keywords[] = { "fn", "return" };
+			static char* keywords[] = { "fn", "return", "var" };
 			for (size_t i = 0; i < countof(keywords); i++) {
 				if (strlen(keywords[i]) == (size_t) (cursor - start) && !strncmp(keywords[i], start, cursor - start)) {
 					kind = TOKEN_KEYWORD;

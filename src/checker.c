@@ -66,11 +66,20 @@ static void scope_leave() {
   current_scope = current_scope->parent;
 }
 
-static Symbol* symbol_declare(SymbolKind kind, char* name) {
-  for (Symbol* s = current_scope->symbols; s != nullptr; s = s->next) {
-    if (!strcmp(s->name, name)) {
-      error("'%s' is already declared", name);
+static Symbol* symbol_find(char* name) {
+  for (Scope* scope = current_scope; scope != nullptr; scope = scope->parent) {
+    for (Symbol* s = scope->symbols; s != nullptr; s = s->next) {
+      if (!strcmp(s->name, name)) {
+        return s;
+      }
     }
+  }
+  return nullptr;
+}
+
+static Symbol* symbol_declare(SymbolKind kind, char* name) {
+  if (symbol_find(name) != nullptr) {
+    error("'%s' is already declared", name);
   }
 
   Symbol* symbol = calloc(1, sizeof(Symbol));
@@ -82,16 +91,12 @@ static Symbol* symbol_declare(SymbolKind kind, char* name) {
 }
 
 static Symbol* symbol_lookup(char* name) {
-  for (Scope* scope = current_scope; scope != nullptr; scope = scope->parent) {
-    for (Symbol* s = scope->symbols; s != nullptr; s = s->next) {
-      if (!strcmp(s->name, name)) {
-        return s;
-      }
-    }
+  Symbol* symbol = symbol_find(name);
+  if (symbol == nullptr) {
+    error("'%s' is not declared", name);
   }
-  error("'%s' is not declared", name);
+  return symbol;
 }
-
 static size_t count_variables(Variable* variables) {
   size_t count = 0;
   for (Variable* v = variables; v != nullptr; v = v->next) {
@@ -194,6 +199,21 @@ static void check_statement(Statement* statement) {
 	      current_function->name, type_name(current_function->type), type_name(type)
 	    );
     }
+    return;
+  }
+  case STATEMENT_VARIABLE: {
+    Variable* variable = statement->variable;
+
+    check_expression(statement->expression);
+    if (!type_equals(statement->expression->type, variable->type)) {
+      error("variable '%s' is %s, but its initializer is %s",
+        variable->name, type_name(variable->type), type_name(statement->expression->type)
+      );
+    }
+
+    current_function->stack_size += 8;
+    variable->offset = -current_function->stack_size;
+    symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
     return;
   }
   }

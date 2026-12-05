@@ -140,6 +140,7 @@ Expression* parse_expression(Token** cursor) {
 
 // '{' statement* '}'
 // 'return' expression? ';'
+// 'var' identifier ':' type '=' expression ';'
 Statement* parse_statement(Token** cursor) {
   Statement* statement = calloc(1, sizeof(Statement));
 
@@ -159,6 +160,18 @@ Statement* parse_statement(Token** cursor) {
       statement->expression = parse_expression(cursor);
       expect(cursor, ";");
     }
+    return statement;
+  }
+
+  if (optional(cursor, "var")) {
+    statement->kind = STATEMENT_VARIABLE;
+    statement->variable = calloc(1, sizeof(Variable));
+    statement->variable->name = expect_identifier(cursor);
+    expect(cursor, ":");
+    statement->variable->type = parse_type(cursor);
+    expect(cursor, "=");
+    statement->expression = parse_expression(cursor);
+    expect(cursor, ";");
     return statement;
   }
 

@@ -64,13 +64,15 @@ struct Expression {
 typedef enum {
   STATEMENT_BLOCK,
   STATEMENT_RETURN,
+  STATEMENT_VARIABLE,
 } StatementKind;
 struct Statement {
   Statement* next;
   StatementKind kind;
 
   Statement* statements; // BLOCK?
-  Expression* expression; // RETURN?
+  Expression* expression; // RETURN?, VARIABLE
+  Variable* variable; // VARIABLE
 };
 
 struct Function {
@@ -79,6 +81,9 @@ struct Function {
   Variable* parameters; // ?
   Type* type; // ?
   Statement* statement;
+
+  // Checker
+  int64_t stack_size;
 };
 
 struct Program {

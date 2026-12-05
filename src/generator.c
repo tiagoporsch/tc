@@ -76,6 +76,10 @@ static void generate_statement(Statement* statement) {
       }
       emit("  jmp .L.return.%s", current_function->name);
       break;
+    case STATEMENT_VARIABLE:
+      generate_expression(statement->expression);
+      emit("  mov %%rax, %" PRId64 "(%%rbp)", statement->variable->offset);
+      break;
   }
 }
 
@@ -88,6 +92,9 @@ static void generate_function(Function* function) {
   emit("%s:", function->name);
   emit("  push %%rbp");
   emit("  mov %%rsp, %%rbp");
+  if (function->stack_size > 0) {
+    emit("  sub $%" PRId64 ", %%rsp", function->stack_size);
+  }
 
   generate_statement(function->statement);
 
