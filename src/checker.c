@@ -28,8 +28,6 @@ struct Scope {
   Symbol* symbols;
 };
 
-static Type type_i64 = { .kind = TYPE_I64 };
-
 static Scope* current_scope;
 static Function* current_function;
 
@@ -41,6 +39,7 @@ static bool type_equals(Type* a, Type* b) {
     return false;
   }
   switch (a->kind) {
+  case TYPE_U8:
   case TYPE_I64:
     return true;
   case TYPE_POINTER:
@@ -49,9 +48,18 @@ static bool type_equals(Type* a, Type* b) {
   unreachable();
 }
 
-static Type* type_pointer(Type* base) {
+static bool type_is_integer(Type* type) {
+  return type != nullptr && (type->kind == TYPE_U8 || type->kind == TYPE_I64);
+}
+
+static Type* type_new(TypeKind kind) {
   Type* type = calloc(1, sizeof(Type));
-  type->kind = TYPE_POINTER;
+  type->kind = kind;
+  return type;
+}
+
+static Type* type_pointer_to(Type* base) {
+  Type* type = type_new(TYPE_POINTER);
   type->base = base;
   return type;
 }
@@ -61,6 +69,8 @@ static const char* type_name(Type* type) {
     return "nothing";
   }
   switch (type->kind) {
+  case TYPE_U8:
+    return "u8";
   case TYPE_I64:
     return "i64";
   case TYPE_POINTER:
@@ -137,6 +147,7 @@ static bool check_expression_addressable(Expression* expression) {
     return true;
   case EXPRESSION_LITERAL:
   case EXPRESSION_CALL:
+  case EXPRESSION_CAST:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
   case EXPRESSION_ADD:
@@ -153,7 +164,7 @@ static void check_expression(Expression* expression) {
   case EXPRESSION_LITERAL:
     switch (expression->literal->kind) {
     case LITERAL_INTEGER:
-      expression->type = &type_i64;
+      expression->type = type_new(TYPE_I64);
       return;
     }
     unreachable();
@@ -208,17 +219,24 @@ static void check_expression(Expression* expression) {
 
   case EXPRESSION_NEGATE:
     check_expression(expression->operand);
-    if (!type_equals(expression->operand->type, &type_i64)) {
-      error("'-' needs an i64 operand, but got %s", type_name(expression->operand->type));
+    if (!type_is_integer(expression->operand->type)) {
+      error("'-' needs an integer operand, but got %s", type_name(expression->operand->type));
     }
-    expression->type = &type_i64;
+    expression->type = expression->operand->type;
     return;
   case EXPRESSION_ADDRESS:
     check_expression(expression->operand);
     if (!check_expression_addressable(expression->operand)) {
       error("can't take the address of this expression");
     }
-    expression->type = type_pointer(expression->operand->type);
+    expression->type = type_pointer_to(expression->operand->type);
+    return;
+
+  case EXPRESSION_CAST:
+    check_expression(expression->operand);
+    if (!type_is_integer(expression->operand->type) || !type_is_integer(expression->type)) {
+      error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
+    }
     return;
 
   case EXPRESSION_ADD:
@@ -227,12 +245,12 @@ static void check_expression(Expression* expression) {
   case EXPRESSION_DIVIDE:
     check_expression(expression->left);
     check_expression(expression->right);
-    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
-      error("binary expression needs i64 operands, but got %s and %s",
+    if (!type_is_integer(expression->left->type) || !type_equals(expression->left->type, expression->right->type)) {
+      error("binary expression needs integer operands of the same type, but got %s and %s",
         type_name(expression->left->type), type_name(expression->right->type)
       );
     }
-    expression->type = &type_i64;
+    expression->type = expression->left->type;
     return;
   }
 }

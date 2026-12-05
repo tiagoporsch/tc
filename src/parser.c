@@ -51,6 +51,7 @@ Literal* parse_literal(Token** cursor) {
 }
 
 // '*' type
+// 'u8'
 // 'i64'
 Type* parse_type(Token** cursor) {
   Type* type = calloc(1, sizeof(Type));
@@ -58,6 +59,11 @@ Type* parse_type(Token** cursor) {
   if (optional(cursor, "*")) {
     type->kind = TYPE_POINTER;
     type->base = parse_type(cursor);
+    return type;
+  }
+
+  if (optional(cursor, "u8")) {
+    type->kind = TYPE_U8;
     return type;
   }
 
@@ -103,6 +109,7 @@ Expression* parse_primary(Token** cursor) {
 // postfix:
 //   '(' (expression (',' expression)*)? ')'
 //   '.' '*'
+//   '.' 'as' '(' type ')'
 Expression* parse_postfix(Token** cursor) {
   Expression* expression = parse_primary(cursor);
 
@@ -124,6 +131,17 @@ Expression* parse_postfix(Token** cursor) {
     }
 
     if (optional(cursor, ".")) {
+      if (optional(cursor, "as")) {
+        expect(cursor, "(");
+        Expression* cast = calloc(1, sizeof(Expression));
+        cast->kind = EXPRESSION_CAST;
+        cast->operand = expression;
+        cast->type = parse_type(cursor);
+        expect(cursor, ")");
+        expression = cast;
+        continue;
+      }
+
       expect(cursor, "*");
       Expression* dereference = calloc(1, sizeof(Expression));
       dereference->kind = EXPRESSION_DEREFERENCE;

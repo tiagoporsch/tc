@@ -20,6 +20,7 @@ struct Literal {
 
 typedef struct Type Type;
 typedef enum {
+  TYPE_U8,
   TYPE_I64,
   TYPE_POINTER,
 } TypeKind;
@@ -44,6 +45,7 @@ typedef enum {
 
   EXPRESSION_CALL,
   EXPRESSION_DEREFERENCE,
+  EXPRESSION_CAST,
 
   EXPRESSION_NEGATE,
   EXPRESSION_ADDRESS,
@@ -61,12 +63,12 @@ struct Expression {
   char* name; // IDENTIFIER
   Expression* callee; // CALL
   Expression* arguments; // CALL?
-  Expression* operand; // DEREFERENCE, NEGATE, ADDRESS
+  Expression* operand; // DEREFERENCE, CAST, NEGATE, ADDRESS
   Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
   Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  Type* type; // CAST, Checker
 
   // Checker
-  Type* type;
   Variable* variable; // IDENTIFIER
   Function* function; // CALL
 };
