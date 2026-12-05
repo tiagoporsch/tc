@@ -7,23 +7,25 @@
 
 #include "util.h"
 
+Expression* parse_expression(Token** cursor);
+
 static bool peek(Token** cursor, const char* text) {
-  return strncmp(text, (*cursor)->text, (*cursor)->length) == 0;
+  return strlen(text) == (*cursor)->length && strncmp(text, (*cursor)->text, (*cursor)->length) == 0;
 }
 
 static void expect(Token** cursor, const char* text) {
-  if (strncmp(text, (*cursor)->text, (*cursor)->length)) {
+  if (!peek(cursor, text)) {
     error("expected %s", text);
   }
   *cursor = (*cursor)->next;
 }
 
 static bool optional(Token** cursor, const char* text) {
-  if (peek(cursor, text)) {
-    *cursor = (*cursor)->next;
-    return true;
+  if (!peek(cursor, text)) {
+    return false;
   }
-  return false;
+  *cursor = (*cursor)->next;
+  return true;
 }
 
 // literal
@@ -66,8 +68,17 @@ Type* parse_type(Token** cursor) {
   error("expected a type");
 }
 
+// '(' expression ')'
 // literal
-Expression* parse_expression(Token** cursor) {
+// identifier
+// identifier '(' (expression (',' expression)*)? ')'
+Expression* parse_primary(Token** cursor) {
+  if (optional(cursor, "(")) {
+    Expression* expression = parse_expression(cursor);
+    expect(cursor, ")");
+    return expression;
+  }
+  
   Expression* expression = calloc(1, sizeof(Expression));
 
   if ((*cursor)->kind == TOKEN_INTEGER) {
@@ -75,8 +86,60 @@ Expression* parse_expression(Token** cursor) {
     expression->literal = parse_literal(cursor);
     return expression;
   }
-  
+
+  if ((*cursor)->kind == TOKEN_IDENTIFIER) {
+    expression->name = parse_identifier(cursor);
+    if (!optional(cursor, "(")) {
+      expression->kind = EXPRESSION_VARIABLE;
+      return expression;
+    }
+
+    expression->kind = EXPRESSION_CALL;
+    Expression head = {}, *tail = &head;
+    if (!optional(cursor, ")")) {
+      do {
+        tail = tail->next = parse_expression(cursor);
+      } while (optional(cursor, ","));
+      expect(cursor, ")");
+    }
+    expression->arguments = head.next;
+    return expression;
+  }
+
   error("expected an expression");
+}
+
+// '-' unary
+// primary
+Expression* parse_unary(Token** cursor) {
+  if (optional(cursor, "-")) {
+    Expression* expression = calloc(1, sizeof(Expression));
+    expression->kind = EXPRESSION_NEGATE;
+    expression->operand = parse_unary(cursor);
+    return expression;
+  }
+
+  return parse_primary(cursor);
+}
+
+// unary ('+' unary)*
+Expression* parse_additive(Token** cursor) {
+  Expression* expression = parse_unary(cursor);
+
+  while (optional(cursor, "+")) {
+    Expression* add = calloc(1, sizeof(Expression));
+    add->kind = EXPRESSION_ADD;
+    add->left = expression;
+    add->right = parse_unary(cursor);
+    expression = add;
+  }
+
+  return expression;
+}
+
+// additive
+Expression* parse_expression(Token** cursor) {
+  return parse_additive(cursor);
 }
 
 // '{' statement* '}'
@@ -86,7 +149,7 @@ Statement* parse_statement(Token** cursor) {
 
   if (optional(cursor, "{")) {
     statement->kind = STATEMENT_BLOCK;
-    Statement head, *tail = &head;
+    Statement head = {}, *tail = &head;
     while (!optional(cursor, "}")) {
       tail = tail->next = parse_statement(cursor);
     }
@@ -106,14 +169,30 @@ Statement* parse_statement(Token** cursor) {
   error("expected a statement");
 }
 
-// 'fn' identifier '(' ')' (':' identifier)? statement
+// identifier ':' type
+Variable* parse_parameter(Token** cursor) {
+  Variable* parameter = calloc(1, sizeof(Variable));
+  parameter->name = parse_identifier(cursor);
+  expect(cursor, ":");
+  parameter->type = parse_type(cursor);
+  return parameter;
+}
+
+// 'fn' identifier '(' (parameter (',' parameter)*)? ')' (':' type)? statement
 Function* parse_function(Token** cursor) {
   Function* function = calloc(1, sizeof(Function));
 
   expect(cursor, "fn");
   function->name = parse_identifier(cursor);
   expect(cursor, "(");
-  expect(cursor, ")");
+  Variable head = {}, *tail = &head;
+  if (!optional(cursor, ")")) {
+    do {
+      tail = tail->next = parse_parameter(cursor);
+    } while (optional(cursor, ","));
+    expect(cursor, ")");
+  }
+  function->parameters = head.next;
   if (optional(cursor, ":")) {
     function->type = parse_type(cursor);
   }
@@ -122,15 +201,16 @@ Function* parse_function(Token** cursor) {
   return function;
 }
 
+// function*
 Program* parse(Token* tokens) {
   Program* program = calloc(1, sizeof(Program));
 
   Token** cursor = &tokens;
-  Function functions_head, *functions_tail = &functions_head;
+  Function functions_head = {}, *functions_tail = &functions_head;
 
   while ((*cursor)->kind != TOKEN_EOF) {
     if (peek(cursor, "fn")) {
-      functions_tail = functions_tail->next = parse_function(&tokens);
+      functions_tail = functions_tail->next = parse_function(cursor);
       continue;
     }
 

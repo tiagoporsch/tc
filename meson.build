@@ -12,6 +12,7 @@ executable(
     'include',
   ),
   sources : files(
+    'src/checker.c',
     'src/generator.c',
     'src/lexer.c',
     'src/main.c',

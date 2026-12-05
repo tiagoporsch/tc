@@ -1,3 +1,7 @@
+fn add(a: i64, b: i64): i64 {
+  return a + b;
+}
+
 fn main(): i64 {
-  return 17;
+  return add(17, 25);
 }

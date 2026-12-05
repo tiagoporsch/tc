@@ -1,0 +1,241 @@
+#include "checker.h"
+
+#include <stddef.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "util.h"
+
+typedef struct Symbol Symbol;
+typedef enum {
+  SYMBOL_FUNCTION,
+  SYMBOL_VARIABLE,
+} SymbolKind;
+struct Symbol {
+  Symbol* next;
+  SymbolKind kind;
+  Identifier* name;
+
+  Function* function; // FUNCTION
+  Variable* variable; // VARIABLE
+};
+
+typedef struct Scope Scope;
+struct Scope {
+  Scope* parent;
+  Symbol* symbols;
+};
+
+static Type type_i64 = { .kind = TYPE_I64 };
+
+static Scope* current_scope;
+static Function* current_function;
+
+static bool identifier_equals(Identifier* a, Identifier* b) {
+  return a->length == b->length && !strncmp(a->text, b->text, a->length);
+}
+
+static bool type_equals(Type* a, Type* b) {
+  if (a == nullptr || b == nullptr) {
+    return a == b;
+  }
+  if (a->kind != b->kind) {
+    return false;
+  }
+  switch (a->kind) {
+  case TYPE_I64:
+    return true;
+  }
+  unreachable();
+}
+
+static const char* type_name(Type* type) {
+  if (type == nullptr) {
+    return "nothing";
+  }
+  switch (type->kind) {
+  case TYPE_I64:
+    return "i64";
+  }
+  unreachable();
+}
+
+static void scope_enter() {
+  Scope* scope = calloc(1, sizeof(Scope));
+  scope->parent = current_scope;
+  current_scope = scope;
+}
+
+static void scope_leave() {
+  current_scope = current_scope->parent;
+}
+
+static Symbol* symbol_declare(SymbolKind kind, Identifier* name) {
+  for (Symbol* s = current_scope->symbols; s != nullptr; s = s->next) {
+    if (identifier_equals(s->name, name)) {
+      error("'%.*s' is already declared", (int) name->length, name->text);
+    }
+  }
+
+  Symbol* symbol = calloc(1, sizeof(Symbol));
+  symbol->kind = kind;
+  symbol->name = name;
+  symbol->next = current_scope->symbols;
+  current_scope->symbols = symbol;
+  return symbol;
+}
+
+static Symbol* symbol_lookup(Identifier* name) {
+  for (Scope* scope = current_scope; scope != nullptr; scope = scope->parent) {
+    for (Symbol* s = scope->symbols; s != nullptr; s = s->next) {
+      if (identifier_equals(s->name, name)) {
+        return s;
+      }
+    }
+  }
+  error("'%.*s' is not declared", (int) name->length, name->text);
+}
+
+static size_t count_variables(Variable* variables) {
+  size_t count = 0;
+  for (Variable* v = variables; v != nullptr; v = v->next) {
+    count++;
+  }
+  return count;
+}
+
+static size_t count_expressions(Expression* expressions) {
+  size_t count = 0;
+  for (Expression* e = expressions; e != nullptr; e = e->next) {
+    count++;
+  }
+  return count;
+}
+
+static void check_expression(Expression* expression) {
+  switch (expression->kind) {
+  case EXPRESSION_LITERAL:
+    switch (expression->literal->kind) {
+    case LITERAL_INTEGER:
+      expression->type = &type_i64;
+      return;
+    }
+    unreachable();
+  case EXPRESSION_VARIABLE: {
+    Symbol* symbol = symbol_lookup(expression->name);
+    if (symbol->kind != SYMBOL_VARIABLE) {
+      error("'%.*s' is not a variable", (int) expression->name->length, expression->name->text);
+    }
+    expression->variable = symbol->variable;
+    expression->type = symbol->variable->type;
+    return;
+  }
+  case EXPRESSION_CALL: {
+    Symbol* symbol = symbol_lookup(expression->name);
+    if (symbol->kind != SYMBOL_FUNCTION) {
+      error("'%.*s' is not a function", (int) expression->name->length, expression->name->text);
+    }
+    Function* function = symbol->function;
+
+    size_t parameter_count = count_variables(function->parameters);
+    size_t argument_count = count_expressions(expression->arguments);
+    if (parameter_count != argument_count) {
+      error("'%.*s' takes %zu arguments, but got %zu",
+		    (int) function->name->length, function->name->text, parameter_count, argument_count
+      );
+    }
+
+    Variable* parameter = function->parameters;
+    Expression* argument = expression->arguments;
+    for (; argument != nullptr; parameter = parameter->next, argument = argument->next) {
+      check_expression(argument);
+      if (!type_equals(argument->type, parameter->type)) {
+        error("parameter '%.*s' of '%.*s' is %s, but the argument is %s",
+	        (int) parameter->name->length, parameter->name->text,
+	        (int) function->name->length, function->name->text,
+	        type_name(parameter->type), type_name(argument->type)
+	      );
+      }
+    }
+
+    expression->function = function;
+    expression->type = function->type;
+    return;
+  }
+  case EXPRESSION_NEGATE:
+    check_expression(expression->operand);
+    if (!type_equals(expression->operand->type, &type_i64)) {
+      error("'-' needs an i64 operand, but got %s", type_name(expression->operand->type));
+    }
+    expression->type = &type_i64;
+    return;
+  case EXPRESSION_ADD:
+    check_expression(expression->left);
+    check_expression(expression->right);
+    if (!type_equals(expression->left->type, &type_i64) || !type_equals(expression->right->type, &type_i64)) {
+      error("'+' needs i64 operands, but got %s and %s",
+      	type_name(expression->left->type), type_name(expression->right->type)
+      );
+    }
+    expression->type = &type_i64;
+    return;
+  }
+}
+
+static void check_statement(Statement* statement) {
+  switch (statement->kind) {
+  case STATEMENT_BLOCK:
+    scope_enter();
+    for (Statement* s = statement->statements; s != nullptr; s = s->next) {
+      check_statement(s);
+    }
+    scope_leave();
+    return;
+  case STATEMENT_RETURN: {
+    Type* type = nullptr;
+    if (statement->expression != nullptr) {
+      check_expression(statement->expression);
+      type = statement->expression->type;
+    }
+    if (!type_equals(type, current_function->type)) {
+      error("function '%.*s' returns %s, but this returns %s",
+	      (int) current_function->name->length, current_function->name->text,
+	      type_name(current_function->type), type_name(type)
+	    );
+    }
+    return;
+  }
+  }
+}
+
+static void check_function(Function* function) {
+  current_function = function;
+  scope_enter();
+
+  size_t count = count_variables(function->parameters);
+  size_t index = 0;
+  for (Variable* p = function->parameters; p != nullptr; p = p->next, index++) {
+    p->offset = 16 + 8 * (int64_t) (count - 1 - index);
+    symbol_declare(SYMBOL_VARIABLE, p->name)->variable = p;
+  }
+
+  check_statement(function->statement);
+
+  scope_leave();
+  current_function = nullptr;
+}
+
+Program* check(Program* program) {
+  scope_enter();
+
+  for (Function* f = program->functions; f != nullptr; f = f->next) {
+    Symbol* symbol = symbol_declare(SYMBOL_FUNCTION, f->name);
+    symbol->function = f;
+  }
+  for (Function* f = program->functions; f != nullptr; f = f->next) {
+    check_function(f);
+  }
+
+  scope_leave();
+  return program;
+}

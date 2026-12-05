@@ -27,7 +27,7 @@ Token* tokenize(const char* path) {
 	fclose(file);
 	contents[length] = '\0';
 
-	Token head, *tail = &head;
+	Token head = {}, *tail = &head;
 	char* cursor = contents;
 	while (*cursor != '\0') {
 		if (isspace(*cursor)) {

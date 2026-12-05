@@ -11,6 +11,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "checker.h"
 #include "generator.h"
 #include "lexer.h"
 #include "parser.h"
@@ -41,8 +42,8 @@ int main(int argc, char** argv) {
     error("no input file");
   }
 
-	// Tokenize and parse
-	Program* program = parse(tokenize(input_path));
+	// Tokenize, parse, and check
+	Program* program = check(parse(tokenize(input_path)));
 
 	// Generate
 	if (generate_only) {
