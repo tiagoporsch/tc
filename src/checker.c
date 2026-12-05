@@ -131,7 +131,7 @@ static void check_expression(Expression* expression) {
     expression->type = symbol->variable->type;
     return;
   }
-  case EXPRESSION_CALL: {
+  case EXPRESSION_CALL:
     Symbol* symbol = symbol_lookup(expression->name);
     if (symbol->kind != SYMBOL_FUNCTION) {
       error("'%s' is not a function", expression->name);
@@ -158,7 +158,6 @@ static void check_expression(Expression* expression) {
     expression->function = function;
     expression->type = function->type;
     return;
-  }
   case EXPRESSION_NEGATE:
     check_expression(expression->operand);
     if (!type_equals(expression->operand->type, &type_i64)) {
@@ -179,6 +178,23 @@ static void check_expression(Expression* expression) {
   }
 }
 
+static bool check_statement_terminates(Statement* statement) {
+  switch (statement->kind) {
+  case STATEMENT_BLOCK:
+    for (Statement* s = statement->statements; s != nullptr; s = s->next) {
+      if (check_statement_terminates(s)) {
+        return true;
+      }
+    }
+    return false;
+  case STATEMENT_RETURN:
+    return true;
+  case STATEMENT_VARIABLE:
+    return false;
+  }
+  unreachable();
+}
+
 static void check_statement(Statement* statement) {
   switch (statement->kind) {
   case STATEMENT_BLOCK:
@@ -188,7 +204,7 @@ static void check_statement(Statement* statement) {
     }
     scope_leave();
     return;
-  case STATEMENT_RETURN: {
+  case STATEMENT_RETURN:
     Type* type = nullptr;
     if (statement->expression != nullptr) {
       check_expression(statement->expression);
@@ -200,8 +216,7 @@ static void check_statement(Statement* statement) {
 	    );
     }
     return;
-  }
-  case STATEMENT_VARIABLE: {
+  case STATEMENT_VARIABLE:
     Variable* variable = statement->variable;
 
     check_expression(statement->expression);
@@ -215,7 +230,6 @@ static void check_statement(Statement* statement) {
     variable->offset = -current_function->stack_size;
     symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
     return;
-  }
   }
 }
 
@@ -231,6 +245,9 @@ static void check_function(Function* function) {
   }
 
   check_statement(function->statement);
+  if (function->type != nullptr && !check_statement_terminates(function->statement)) {
+    error("function '%s' doesn't return a value on every path", function->name);
+  }
 
   scope_leave();
   current_function = nullptr;
