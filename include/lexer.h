@@ -13,13 +13,13 @@ typedef enum {
   TOKEN_EOF,
 } TokenKind;
 struct Token {
-	Token* next;
-	TokenKind kind;
-	char* text;
+  Token* next;
+  TokenKind kind;
+  char* text;
 
-	uint64_t integer; // INTEGER
-	char* string; // STRING
-	size_t length; // STRING
+  uint64_t integer; // INTEGER
+  char* string; // STRING
+  size_t length; // STRING
 };
 
 Token* tokenize(const char* path);

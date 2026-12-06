@@ -250,8 +250,8 @@ static void check_expression(Expression* expression) {
       check_expression(argument);
       if (!type_equals(argument->type, parameter->type)) {
         error("parameter '%s' of '%s' is %s, but the argument is %s",
-	        parameter->name, function->name, type_name(parameter->type), type_name(argument->type)
-	      );
+          parameter->name, function->name, type_name(parameter->type), type_name(argument->type)
+        );
       }
     }
 
@@ -334,8 +334,8 @@ static void check_statement(Statement* statement) {
     }
     if (!type_equals(type, current_function->type)) {
       error("function '%s' returns %s, but this returns %s",
-	      current_function->name, type_name(current_function->type), type_name(type)
-	    );
+        current_function->name, type_name(current_function->type), type_name(type)
+      );
     }
     return;
   }
