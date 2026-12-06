@@ -349,7 +349,7 @@ static void check_statement(Statement* statement) {
       );
     }
 
-    current_function->stack_size += variable->type->size == 16 ? 16 : 8;
+    current_function->stack_size += align(variable->type->size, 8);
     variable->offset = -current_function->stack_size;
     symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
     return;
@@ -379,12 +379,15 @@ static void check_function(Function* function) {
   current_function = function;
   scope_enter();
 
+  // The caller reserves the return value's slot, then pushes the arguments in
+  // order, so the last argument ends up closest to the return address.
   int64_t arguments_size = 0;
   for (Variable* p = function->parameters; p != nullptr; p = p->next) {
-    arguments_size += p->type->size == 16 ? 16 : 8;
+    arguments_size += align(p->type->size, 8);
   }
+  function->return_offset = 16 + arguments_size;
   for (Variable* p = function->parameters; p != nullptr; p = p->next) {
-    arguments_size -= p->type->size == 16 ? 16 : 8;
+    arguments_size -= align(p->type->size, 8);
     p->offset = 16 + arguments_size;
     symbol_declare(SYMBOL_VARIABLE, p->name)->variable = p;
   }

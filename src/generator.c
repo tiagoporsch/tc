@@ -1,4 +1,5 @@
 #include "generator.h"
+#include "util.h"
 
 #include <assert.h>
 #include <inttypes.h>
@@ -17,75 +18,12 @@ static void emit(char* format, ...) {
   fprintf(assembly_output, "\n");
 }
 
-// Values live in %rax.
-// Values whose size is less than 8 get zero or sign extended.
-// Values whose size is 16 use %rax for the first 8 bytes and %rdx for the last 8.
+// Every expression leaves its value on top of the stack, laid out as it is in
+// memory and padded to type_alignment(type) bytes. Integers narrower than 8
+// bytes fill their whole slot: sign extended if signed, zero extended
+// otherwise.
 
-// Pushes %rax into the stack.
-static void push() {
-  emit("  push %%rax");
-}
-
-// Pushes a value of the given type into the stack, keeping its memory layout.
-static void push_value(Type* type) {
-  if (type->size == 16) {
-    emit("  push %%rdx");
-  }
-  push();
-}
-
-// Pops from the stack into `reg`.
-static void pop(const char* reg) {
-  emit("  pop %s", reg);
-}
-
-// Loads the value of the given type at the address in %rax into %rax.
-static void load(Type* type) {
-  switch (type->size) {
-  case 1:
-    emit(type->is_signed ? "  movsbq (%%rax), %%rax" : "  movzbl (%%rax), %%eax");
-    return;
-  case 2:
-    emit(type->is_signed ? "  movswq (%%rax), %%rax" : "  movzwl (%%rax), %%eax");
-    return;
-  case 4:
-    emit(type->is_signed ? "  movslq (%%rax), %%rax" : "  mov (%%rax), %%eax");
-    return;
-  case 8:
-    emit("  mov (%%rax), %%rax");
-    return;
-  case 16:
-    emit("  mov 8(%%rax), %%rdx");
-    emit("  mov (%%rax), %%rax");
-    return;
-  }
-  unreachable();
-}
-
-// Stores the value of the given type in %rax at the address in %rdi.
-static void store(Type* type) {
-  switch (type->size) {
-  case 1:
-    emit("  mov %%al, (%%rdi)");
-    return;
-  case 2:
-    emit("  mov %%ax, (%%rdi)");
-    return;
-  case 4:
-    emit("  mov %%eax, (%%rdi)");
-    return;
-  case 8:
-    emit("  mov %%rax, (%%rdi)");
-    return;
-  case 16:
-    emit("  mov %%rax, (%%rdi)");
-    emit("  mov %%rdx, 8(%%rdi)");
-    return;
-  }
-  unreachable();
-}
-
-// Wraps the integer in %rax to the given type.
+// Extends the integer in %rax so that it fills 8 bytes, wrapping it to the given type.
 static void truncate(Type* type) {
   switch (type->size) {
   case 1:
@@ -103,23 +41,76 @@ static void truncate(Type* type) {
   unreachable();
 }
 
+// Replaces the address on top of the stack with the value of the given type it points to.
+static void load(Type* type) {
+  emit("  pop %%rax");
+  switch (type->size) {
+  case 1:
+    emit(type->is_signed ? "  movsbq (%%rax), %%rax" : "  movzbl (%%rax), %%eax");
+    emit("  push %%rax");
+    return;
+  case 2:
+    emit(type->is_signed ? "  movswq (%%rax), %%rax" : "  movzwl (%%rax), %%eax");
+    emit("  push %%rax");
+    return;
+  case 4:
+    emit(type->is_signed ? "  movslq (%%rax), %%rax" : "  mov (%%rax), %%eax");
+    emit("  push %%rax");
+    return;
+  }
+  for (int64_t offset = align(type->size, 8) - 8; offset >= 0; offset -= 8) {
+    emit("  pushq %" PRId64 "(%%rax)", offset);
+  }
+}
+
+// Pops a value of the given type, then the address beneath it, and stores the value there.
+static void store(Type* type) {
+  emit("  mov %" PRId64 "(%%rsp), %%rdi", align(type->size, 8));
+  switch (type->size) {
+  case 1:
+    emit("  pop %%rax");
+    emit("  mov %%al, (%%rdi)");
+    break;
+  case 2:
+    emit("  pop %%rax");
+    emit("  mov %%ax, (%%rdi)");
+    break;
+  case 4:
+    emit("  pop %%rax");
+    emit("  mov %%eax, (%%rdi)");
+    break;
+  default:
+    for (int64_t offset = 0; offset < align(type->size, 8); offset += 8) {
+      emit("  pop %%rax");
+      emit("  mov %%rax, %" PRId64 "(%%rdi)", offset);
+    }
+    break;
+  }
+  emit("  add $8, %%rsp");
+}
+
 static void generate_expression(Expression* expression);
 
+// Pushes the address of an addressable expression.
 static void generate_address(Expression* expression) {
   switch (expression->kind) {
   case EXPRESSION_IDENTIFIER:
     emit("  lea %" PRId64 "(%%rbp), %%rax", expression->variable->offset);
+    emit("  push %%rax");
     return;
   case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
     return;
   case EXPRESSION_INDEX:
+    // The slice's data pointer is on top of its length, which is not checked.
     generate_expression(expression->operand);
-    push();
     generate_expression(expression->index);
+    emit("  pop %%rax");
     emit("  imul $%zu, %%rax", expression->type->size);
-    pop("%rdi");
+    emit("  pop %%rdi");
+    emit("  add $8, %%rsp");
     emit("  add %%rdi, %%rax");
+    emit("  push %%rax");
     return;
   case EXPRESSION_INTEGER:
   case EXPRESSION_STRING:
@@ -142,6 +133,7 @@ static void generate_expression(Expression* expression) {
   switch (expression->kind) {
   case EXPRESSION_INTEGER:
     emit("  movabsq $%" PRIu64 ", %%rax", expression->integer);
+    emit("  push %%rax");
     return;
   case EXPRESSION_STRING: {
     size_t id = string_count++;
@@ -151,8 +143,10 @@ static void generate_expression(Expression* expression) {
       emit("  .byte %u", (unsigned char) expression->string[i]);
     }
     emit("  .popsection");
+    emit("  mov $%zu, %%rax", expression->length);
+    emit("  push %%rax");
     emit("  lea .L.string.%zu(%%rip), %%rax", id);
-    emit("  mov $%zu, %%rdx", expression->length);
+    emit("  push %%rax");
     return;
   }
   case EXPRESSION_IDENTIFIER:
@@ -162,37 +156,43 @@ static void generate_expression(Expression* expression) {
 
   case EXPRESSION_CAST:
     generate_expression(expression->operand);
+    emit("  pop %%rax");
     truncate(expression->type);
+    emit("  push %%rax");
     return;
   case EXPRESSION_LENGTH:
+    // Drop the slice's data pointer, leaving its length.
     generate_expression(expression->operand);
-    emit("  mov %%rdx, %%rax");
+    emit("  add $8, %%rsp");
     return;
   case EXPRESSION_SYSCALL: {
     static const char* registers[] = { "%rax", "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" };
     size_t count = 0;
     for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
       generate_expression(a);
-      push();
       count++;
     }
     while (count > 0) {
-      pop(registers[--count]);
+      emit("  pop %s", registers[--count]);
     }
     emit("  syscall");
+    emit("  push %%rax");
     return;
   }
 
   case EXPRESSION_CALL: {
-    size_t arguments_size = 0;
+    // Reserve the return value's slot.
+    if (expression->type->size > 0) {
+      emit("  sub $%" PRId64 ", %%rsp", align(expression->type->size, 8));
+    }
+    int64_t arguments_size = 0;
     for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
       generate_expression(a);
-      push_value(a->type);
-      arguments_size += a->type->size == 16 ? 16 : 8;
+      arguments_size += align(a->type->size, 8);
     }
     emit("  call %s", expression->function->name);
     if (arguments_size > 0) {
-      emit("  add $%zu, %%rsp", arguments_size);
+      emit("  add $%" PRId64 ", %%rsp", arguments_size);
     }
     return;
   }
@@ -207,8 +207,10 @@ static void generate_expression(Expression* expression) {
 
   case EXPRESSION_NEGATE:
     generate_expression(expression->operand);
+    emit("  pop %%rax");
     emit("  neg %%rax");
     truncate(expression->type);
+    emit("  push %%rax");
     return;
   case EXPRESSION_ADDRESS:
     generate_address(expression->operand);
@@ -216,42 +218,44 @@ static void generate_expression(Expression* expression) {
 
   case EXPRESSION_ADD:
     generate_expression(expression->left);
-    push();
     generate_expression(expression->right);
-    pop("%rdi");
+    emit("  pop %%rdi");
+    emit("  pop %%rax");
     emit("  add %%rdi, %%rax");
     truncate(expression->type);
+    emit("  push %%rax");
     return;
   case EXPRESSION_SUBTRACT:
     generate_expression(expression->left);
-    push();
     generate_expression(expression->right);
-    pop("%rdi");
-    emit("  xchgq %%rax, %%rdi");
+    emit("  pop %%rdi");
+    emit("  pop %%rax");
     emit("  sub %%rdi, %%rax");
     truncate(expression->type);
+    emit("  push %%rax");
     return;
   case EXPRESSION_MULTIPLY:
     generate_expression(expression->left);
-    push();
     generate_expression(expression->right);
-    pop("%rdi");
+    emit("  pop %%rdi");
+    emit("  pop %%rax");
     emit("  imul %%rdi, %%rax");
     truncate(expression->type);
+    emit("  push %%rax");
     return;
   case EXPRESSION_DIVIDE:
     generate_expression(expression->left);
-    push();
     generate_expression(expression->right);
-    pop("%rdi");
-    emit("  xchgq %%rax, %%rdi");
-    if (!expression->type->is_signed) {
-      emit("  xor %%edx, %%edx");
-      emit("  div %%rdi");
-    } else {
+    emit("  pop %%rdi");
+    emit("  pop %%rax");
+    if (expression->type->is_signed) {
       emit("  cqo");
       emit("  idiv %%rdi");
+    } else {
+      emit("  xor %%edx, %%edx");
+      emit("  div %%rdi");
     }
+    emit("  push %%rax");
     return;
   }
 }
@@ -262,28 +266,36 @@ static void generate_statement(Statement* statement) {
     for (Statement* s = statement->statements; s != nullptr; s = s->next) {
       generate_statement(s);
     }
-    break;
+    return;
   case STATEMENT_RETURN:
     if (statement->expression != nullptr) {
+      // Copy the whole slot, so the caller gets a properly extended stack value.
       generate_expression(statement->expression);
+      for (int64_t offset = 0; offset < align(statement->expression->type->size, 8); offset += 8) {
+        emit("  pop %%rax");
+        emit("  mov %%rax, %" PRId64 "(%%rbp)", current_function->return_offset + offset);
+      }
     }
     emit("  jmp .L.return.%s", current_function->name);
-    break;
+    return;
   case STATEMENT_VARIABLE:
+    emit("  lea %" PRId64 "(%%rbp), %%rax", statement->variable->offset);
+    emit("  push %%rax");
     generate_expression(statement->expression);
-    emit("  lea %" PRId64 "(%%rbp), %%rdi", statement->variable->offset);
     store(statement->variable->type);
-    break;
+    return;
   case STATEMENT_ASSIGNMENT:
     generate_address(statement->target);
-    push();
     generate_expression(statement->expression);
-    pop("%rdi");
     store(statement->target->type);
-    break;
+    return;
   case STATEMENT_EXPRESSION:
     generate_expression(statement->expression);
-    break;
+    // Drop ignored expression values from the top of the stack.
+    if (statement->expression->type->size > 0) {
+      emit("  add $%" PRId64 ", %%rsp", align(statement->expression->type->size, 8));
+    }
+    return;
   }
 }
 
@@ -310,7 +322,17 @@ static void generate_function(Function* function) {
 
 void generate(Program* program, FILE* output) {
   assembly_output = output;
-	for (Function* f = program->functions; f != nullptr; f = f->next) {
-	  generate_function(f);
-	}
+
+  emit("  .text");
+  emit("  .globl _start");
+  emit("_start:");
+  emit("  sub $8, %%rsp");
+  emit("  call main");
+  emit("  pop %%rdi");
+  emit("  mov $60, %%eax");
+  emit("  syscall");
+
+  for (Function* f = program->functions; f != nullptr; f = f->next) {
+    generate_function(f);
+  }
 }

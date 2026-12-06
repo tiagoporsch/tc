@@ -1,7 +1,5 @@
 #include "util.h"
 
-#define _POSIX_C_SOURCE 200809L
-
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -23,4 +21,8 @@ noreturn void error(const char* format, ...) {
 	fprintf(stderr, "\n");
 	va_end(args);
 	exit(1);
+}
+
+int64_t align(size_t value, size_t to) {
+	return (value + to - 1) / to * to;
 }

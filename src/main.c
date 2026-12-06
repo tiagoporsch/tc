@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
 		fclose(assembly_output);
 
 		// Assemble and link
-		char* command[] = {"cc", "-x", "assembler", assembly_path, "-o", output_path ? output_path : "a.out", NULL};
+		char* command[] = {"cc", "-nostdlib", "-static", "-x", "assembler", assembly_path, "-o", output_path ? output_path : "a.out", NULL};
 		pid_t pid = fork();
 		if (pid == 0) {
 		  execvp(command[0], command);

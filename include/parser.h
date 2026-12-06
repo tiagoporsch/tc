@@ -105,6 +105,7 @@ struct Function {
 
   // Set by checker
   int64_t stack_size;
+  int64_t return_offset;
 };
 
 struct Program {
