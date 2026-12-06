@@ -16,28 +16,6 @@ static void emit(char* format, ...) {
   fprintf(assembly_output, "\n");
 }
 
-static size_t type_size(Type* type) {
-  switch (type->kind) {
-  case TYPE_U8:
-    return 1;
-  case TYPE_I64:
-  case TYPE_POINTER:
-    return 8;
-  }
-  unreachable();
-}
-
-static bool type_is_signed(Type* type) {
-  switch (type->kind) {
-  case TYPE_I64:
-    return true;
-  case TYPE_U8:
-  case TYPE_POINTER:
-    return false;
-  }
-  unreachable();
-}
-
 // Pushes %rax into the stack.
 static void push() {
   emit("  push %%rax");
@@ -50,16 +28,15 @@ static void pop(const char* reg) {
 
 // Loads the value of the given type at the address in %rax into %rax.
 static void load(Type* type) {
-  bool is_signed = type_is_signed(type);
-  switch (type_size(type)) {
+  switch (type->size) {
   case 1:
-    emit(is_signed ? "  movsbq (%%rax), %%rax" : "  movzbl (%%rax), %%eax");
+    emit(type->is_signed ? "  movsbq (%%rax), %%rax" : "  movzbl (%%rax), %%eax");
     return;
   case 2:
-    emit(is_signed ? "  movswq (%%rax), %%rax" : "  movzwl (%%rax), %%eax");
+    emit(type->is_signed ? "  movswq (%%rax), %%rax" : "  movzwl (%%rax), %%eax");
     return;
   case 4:
-    emit(is_signed ? "  movslq (%%rax), %%rax" : "  mov (%%rax), %%eax");
+    emit(type->is_signed ? "  movslq (%%rax), %%rax" : "  mov (%%rax), %%eax");
     return;
   case 8:
     emit("  mov (%%rax), %%rax");
@@ -70,7 +47,7 @@ static void load(Type* type) {
 
 // Stores the value of the given type in %rax at the address in %rdi.
 static void store(Type* type) {
-  switch (type_size(type)) {
+  switch (type->size) {
   case 1:
     emit("  mov %%al, (%%rdi)");
     return;
@@ -89,16 +66,15 @@ static void store(Type* type) {
 
 // Wraps the integer in %rax to the given type.
 static void truncate(Type* type) {
-  bool is_signed = type_is_signed(type);
-  switch (type_size(type)) {
+  switch (type->size) {
   case 1:
-    emit(is_signed ? "  movsbq %%al, %%rax" : "  movzbl %%al, %%eax");
+    emit(type->is_signed ? "  movsbq %%al, %%rax" : "  movzbl %%al, %%eax");
     return;
   case 2:
-    emit(is_signed ? "  movswq %%ax, %%rax" : "  movzwl %%ax, %%eax");
+    emit(type->is_signed ? "  movswq %%ax, %%rax" : "  movzwl %%ax, %%eax");
     return;
   case 4:
-    emit(is_signed ? "  movslq %%eax, %%rax" : "  mov %%eax, %%eax");
+    emit(type->is_signed ? "  movslq %%eax, %%rax" : "  mov %%eax, %%eax");
     return;
   case 8:
     return;
@@ -206,7 +182,7 @@ static void generate_expression(Expression* expression) {
     generate_expression(expression->right);
     pop("%rdi");
     emit("  xchgq %%rax, %%rdi");
-    if (!type_is_signed(expression->type)) {
+    if (!expression->type->is_signed) {
       emit("  xor %%edx, %%edx");
       emit("  div %%rdi");
     } else {

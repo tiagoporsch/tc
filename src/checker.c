@@ -32,50 +32,31 @@ static Scope* current_scope;
 static Function* current_function;
 
 static bool type_equals(Type* a, Type* b) {
-  if (a == nullptr || b == nullptr) {
-    return a == b;
-  }
   if (a->kind != b->kind) {
     return false;
   }
   switch (a->kind) {
-  case TYPE_U8:
-  case TYPE_I64:
+  case TYPE_VOID:
     return true;
+  case TYPE_INTEGER:
+    return a->size == b->size && a->is_signed == b->is_signed;
   case TYPE_POINTER:
     return type_equals(a->base, b->base);
   }
   unreachable();
 }
 
-static bool type_is_integer(Type* type) {
-  return type != nullptr && (type->kind == TYPE_U8 || type->kind == TYPE_I64);
-}
-
-static Type* type_new(TypeKind kind) {
-  Type* type = calloc(1, sizeof(Type));
-  type->kind = kind;
-  return type;
-}
-
-static Type* type_pointer_to(Type* base) {
-  Type* type = type_new(TYPE_POINTER);
-  type->base = base;
-  return type;
-}
-
 static const char* type_name(Type* type) {
-  if (type == nullptr) {
-    return "nothing";
-  }
   switch (type->kind) {
-  case TYPE_U8:
-    return "u8";
-  case TYPE_I64:
-    return "i64";
+  case TYPE_VOID:
+    return "void";
+  case TYPE_INTEGER:
+    char* integer = calloc(22, sizeof(char));
+    sprintf(integer, "%c%zu", type->is_signed ? 'i' : 'u', type->size * 8);
+    return integer;
   case TYPE_POINTER:
     const char* base = type_name(type->base);
-    char* name = calloc(strlen(base) + 2, 1);
+    char* name = calloc(strlen(base) + 2, sizeof(char));
     sprintf(name, "*%s", base);
     return name;
   }
@@ -164,7 +145,10 @@ static void check_expression(Expression* expression) {
   case EXPRESSION_LITERAL:
     switch (expression->literal->kind) {
     case LITERAL_INTEGER:
-      expression->type = type_new(TYPE_I64);
+      expression->type = calloc(1, sizeof(Type));
+      expression->type->kind = TYPE_INTEGER;
+      expression->type->size = 8;
+      expression->type->is_signed = true;
       return;
     }
     unreachable();
@@ -211,7 +195,7 @@ static void check_expression(Expression* expression) {
   }
   case EXPRESSION_DEREFERENCE:
     check_expression(expression->operand);
-    if (expression->operand->type == nullptr || expression->operand->type->kind != TYPE_POINTER) {
+    if (expression->operand->type->kind != TYPE_POINTER) {
       error("'.*' needs a pointer, but got %s", type_name(expression->operand->type));
     }
     expression->type = expression->operand->type->base;
@@ -219,7 +203,7 @@ static void check_expression(Expression* expression) {
 
   case EXPRESSION_NEGATE:
     check_expression(expression->operand);
-    if (!type_is_integer(expression->operand->type)) {
+    if (expression->operand->type->kind != TYPE_INTEGER) {
       error("'-' needs an integer operand, but got %s", type_name(expression->operand->type));
     }
     expression->type = expression->operand->type;
@@ -229,12 +213,15 @@ static void check_expression(Expression* expression) {
     if (!check_expression_addressable(expression->operand)) {
       error("can't take the address of this expression");
     }
-    expression->type = type_pointer_to(expression->operand->type);
+    expression->type = calloc(1, sizeof(Type));
+    expression->type->kind = TYPE_POINTER;
+    expression->type->size = 8;
+    expression->type->base = expression->operand->type;
     return;
 
   case EXPRESSION_CAST:
     check_expression(expression->operand);
-    if (!type_is_integer(expression->operand->type) || !type_is_integer(expression->type)) {
+    if (expression->operand->type->kind != TYPE_INTEGER || expression->type->kind != TYPE_INTEGER) {
       error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
     }
     return;
@@ -245,7 +232,7 @@ static void check_expression(Expression* expression) {
   case EXPRESSION_DIVIDE:
     check_expression(expression->left);
     check_expression(expression->right);
-    if (!type_is_integer(expression->left->type) || !type_equals(expression->left->type, expression->right->type)) {
+    if (expression->left->type->kind != TYPE_INTEGER || !type_equals(expression->left->type, expression->right->type)) {
       error("binary expression needs integer operands of the same type, but got %s and %s",
         type_name(expression->left->type), type_name(expression->right->type)
       );
@@ -284,10 +271,13 @@ static void check_statement(Statement* statement) {
     scope_leave();
     return;
   case STATEMENT_RETURN: {
-    Type* type = nullptr;
+    Type* type;
     if (statement->expression != nullptr) {
       check_expression(statement->expression);
       type = statement->expression->type;
+    } else {
+      type = calloc(1, sizeof(Type));
+      type->kind = TYPE_VOID;
     }
     if (!type_equals(type, current_function->type)) {
       error("function '%s' returns %s, but this returns %s",
@@ -325,7 +315,7 @@ static void check_statement(Statement* statement) {
     return;
   case STATEMENT_EXPRESSION:
     check_expression(statement->expression);
-    if (!type_equals(statement->expression->type, nullptr)) {
+    if (statement->expression->type->kind != TYPE_VOID) {
       error("value of type %s is ignored", type_name(statement->expression->type));
     }
     return;
@@ -344,7 +334,7 @@ static void check_function(Function* function) {
   }
 
   check_statement(function->statement);
-  if (function->type != nullptr && !check_statement_terminates(function->statement)) {
+  if (function->type->kind != TYPE_VOID && !check_statement_terminates(function->statement)) {
     error("function '%s' doesn't return a value on every path", function->name);
   }
 

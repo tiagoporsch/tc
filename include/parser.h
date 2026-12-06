@@ -20,14 +20,16 @@ struct Literal {
 
 typedef struct Type Type;
 typedef enum {
-  TYPE_U8,
-  TYPE_I64,
+  TYPE_VOID,
+  TYPE_INTEGER,
   TYPE_POINTER,
 } TypeKind;
 struct Type {
   TypeKind kind;
+  size_t size;
 
-  Type* base;
+  bool is_signed; // INTEGER
+  Type* base; // POINTER
 };
 
 struct Variable {
@@ -94,7 +96,7 @@ struct Function {
   Function* next;
   char* name;
   Variable* parameters; // ?
-  Type* type; // ?
+  Type* type;
   Statement* statement;
 
   // Checker

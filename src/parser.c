@@ -51,25 +51,32 @@ Literal* parse_literal(Token** cursor) {
 }
 
 // '*' type
-// 'u8'
-// 'i64'
+// type_integer
 Type* parse_type(Token** cursor) {
   Type* type = calloc(1, sizeof(Type));
 
   if (optional(cursor, "*")) {
     type->kind = TYPE_POINTER;
+    type->size = 8;
     type->base = parse_type(cursor);
     return type;
   }
 
-  if (optional(cursor, "u8")) {
-    type->kind = TYPE_U8;
-    return type;
-  }
-
-  if (optional(cursor, "i64")) {
-    type->kind = TYPE_I64;
-    return type;
+  static const struct {
+    const char* name;
+    size_t size;
+    bool is_signed;
+  } integer_types[] = {
+    { "i8", 1, true }, { "i16", 2, true }, { "i32", 4, true }, { "i64", 8, true },
+    { "u8", 1, false }, { "u16", 2, false }, { "u32", 4, false }, { "u64", 8, false },
+  };
+  for (size_t i = 0; i < countof(integer_types); i++) {
+    if (optional(cursor, integer_types[i].name)) {
+      type->kind = TYPE_INTEGER;
+      type->size = integer_types[i].size;
+      type->is_signed = integer_types[i].is_signed;
+      return type;
+    }
   }
 
   error("expected a type");
@@ -296,6 +303,9 @@ Function* parse_function(Token** cursor) {
   function->parameters = head.next;
   if (optional(cursor, ":")) {
     function->type = parse_type(cursor);
+  } else {
+    function->type = calloc(1, sizeof(Type));
+    function->type->kind = TYPE_VOID;
   }
   function->statement = parse_statement(cursor);
 
