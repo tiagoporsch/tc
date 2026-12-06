@@ -6,12 +6,10 @@ project(
     'warning_level=3'
   ],
 )
-executable(
+tc = executable(
   'tc',
-  include_directories : include_directories(
-    'include',
-  ),
-  sources : files(
+  include_directories: include_directories('include'),
+  sources: files(
     'src/checker.c',
     'src/generator.c',
     'src/lexer.c',
@@ -20,3 +18,21 @@ executable(
     'src/util.c',
   ),
 )
+runner = find_program('tests/run.sh')
+foreach name : [
+  'casts',
+  'functions',
+  'hello',
+  'indexing',
+  'integers',
+  'pointers',
+  'slices',
+  'syntax',
+  'syscall',
+]
+  test(
+    name,
+    runner,
+    args: [ tc, files('tests' / name + '.t') ],
+  )
+endforeach
