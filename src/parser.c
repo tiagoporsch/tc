@@ -105,6 +105,18 @@ Expression* parse_builtin(Token** cursor) {
     return expression;
   }
 
+  if (optional(cursor, "syscall")) {
+    expression->kind = EXPRESSION_SYSCALL;
+    expect(cursor, "(");
+    Expression head = {}, *tail = &head;
+    do {
+      tail = tail->next = parse_expression(cursor);
+    } while (optional(cursor, ","));
+    expect(cursor, ")");
+    expression->arguments = head.next;
+    return expression;
+  }
+
   error("unknown builtin '@%s'", expect_identifier(cursor));
 }
 
@@ -153,12 +165,32 @@ Expression* parse_primary(Token** cursor) {
 // primary postfix*
 //
 // postfix:
-//   '(' (expression (',' expression)*)? ')'
 //   '.' '*'
+//   '[' expression ']'
+//   '(' (expression (',' expression)*)? ')'
 Expression* parse_postfix(Token** cursor) {
   Expression* expression = parse_primary(cursor);
 
   while (true) {
+    if (optional(cursor, ".")) {
+      expect(cursor, "*");
+      Expression* dereference = calloc(1, sizeof(Expression));
+      dereference->kind = EXPRESSION_DEREFERENCE;
+      dereference->operand = expression;
+      expression = dereference;
+      continue;
+    }
+
+    if (optional(cursor, "[")) {
+      Expression* index = calloc(1, sizeof(Expression));
+      index->kind = EXPRESSION_INDEX;
+      index->operand = expression;
+      index->index = parse_expression(cursor);
+      expect(cursor, "]");
+      expression = index;
+      continue;
+    }
+
     if (optional(cursor, "(")) {
       Expression* call = calloc(1, sizeof(Expression));
       call->kind = EXPRESSION_CALL;
@@ -172,15 +204,6 @@ Expression* parse_postfix(Token** cursor) {
       }
       call->arguments = head.next;
       expression = call;
-      continue;
-    }
-
-    if (optional(cursor, ".")) {
-      expect(cursor, "*");
-      Expression* dereference = calloc(1, sizeof(Expression));
-      dereference->kind = EXPRESSION_DEREFERENCE;
-      dereference->operand = expression;
-      expression = dereference;
       continue;
     }
 

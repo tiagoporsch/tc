@@ -131,11 +131,13 @@ static bool check_expression_addressable(Expression* expression) {
   switch (expression->kind) {
   case EXPRESSION_IDENTIFIER:
   case EXPRESSION_DEREFERENCE:
+  case EXPRESSION_INDEX:
     return true;
   case EXPRESSION_INTEGER:
   case EXPRESSION_STRING:
   case EXPRESSION_CAST:
   case EXPRESSION_LENGTH:
+  case EXPRESSION_SYSCALL:
   case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
@@ -190,7 +192,42 @@ static void check_expression(Expression* expression) {
     expression->type->kind = TYPE_INTEGER;
     expression->type->size = 8;
     return;
+  case EXPRESSION_SYSCALL: {
+    size_t argument_count = 0;
+    for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
+      if (++argument_count > 7) {
+        error("'@syscall' takes at most 7 arguments, but got %zu", argument_count);
+      }
+      check_expression(a);
+      if (a->type->kind != TYPE_INTEGER && a->type->kind != TYPE_POINTER) {
+        error("'@syscall' arguments must be integers or pointers, but got %s", type_name(a->type));
+      }
+    }
+    expression->type = calloc(1, sizeof(Type));
+    expression->type->kind = TYPE_INTEGER;
+    expression->type->size = 8;
+    expression->type->is_signed = true;
+    return;
+  }
 
+  case EXPRESSION_DEREFERENCE:
+    check_expression(expression->operand);
+    if (expression->operand->type->kind != TYPE_POINTER) {
+      error("'.*' needs a pointer, but got %s", type_name(expression->operand->type));
+    }
+    expression->type = expression->operand->type->base;
+    return;
+  case EXPRESSION_INDEX:
+    check_expression(expression->operand);
+    if (expression->operand->type->kind != TYPE_SLICE) {
+      error("'[]' needs a slice, but got %s", type_name(expression->operand->type));
+    }
+    check_expression(expression->index);
+    if (expression->index->type->kind != TYPE_INTEGER) {
+      error("slice index must be an integer, but got %s", type_name(expression->index->type));
+    }
+    expression->type = expression->operand->type->base;
+    return;
   case EXPRESSION_CALL: {
     if (expression->callee->kind != EXPRESSION_IDENTIFIER) {
       error("only functions can be called");
@@ -222,13 +259,6 @@ static void check_expression(Expression* expression) {
     expression->type = function->type;
     return;
   }
-  case EXPRESSION_DEREFERENCE:
-    check_expression(expression->operand);
-    if (expression->operand->type->kind != TYPE_POINTER) {
-      error("'.*' needs a pointer, but got %s", type_name(expression->operand->type));
-    }
-    expression->type = expression->operand->type->base;
-    return;
 
   case EXPRESSION_NEGATE:
     check_expression(expression->operand);

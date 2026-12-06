@@ -113,10 +113,19 @@ static void generate_address(Expression* expression) {
   case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
     return;
+  case EXPRESSION_INDEX:
+    generate_expression(expression->operand);
+    push();
+    generate_expression(expression->index);
+    emit("  imul $%zu, %%rax", expression->type->size);
+    pop("%rdi");
+    emit("  add %%rdi, %%rax");
+    return;
   case EXPRESSION_INTEGER:
   case EXPRESSION_STRING:
   case EXPRESSION_CAST:
   case EXPRESSION_LENGTH:
+  case EXPRESSION_SYSCALL:
   case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
@@ -159,6 +168,20 @@ static void generate_expression(Expression* expression) {
     generate_expression(expression->operand);
     emit("  mov %%rdx, %%rax");
     return;
+  case EXPRESSION_SYSCALL: {
+    static const char* registers[] = { "%rax", "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" };
+    size_t count = 0;
+    for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
+      generate_expression(a);
+      push();
+      count++;
+    }
+    while (count > 0) {
+      pop(registers[--count]);
+    }
+    emit("  syscall");
+    return;
+  }
 
   case EXPRESSION_CALL: {
     size_t arguments_size = 0;
@@ -175,6 +198,10 @@ static void generate_expression(Expression* expression) {
   }
   case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
+    load(expression->type);
+    return;
+  case EXPRESSION_INDEX:
+    generate_address(expression);
     load(expression->type);
     return;
 

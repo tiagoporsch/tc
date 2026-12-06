@@ -40,9 +40,11 @@ typedef enum {
 
   EXPRESSION_CAST,
   EXPRESSION_LENGTH,
+  EXPRESSION_SYSCALL,
 
-  EXPRESSION_CALL,
   EXPRESSION_DEREFERENCE,
+  EXPRESSION_INDEX,
+  EXPRESSION_CALL,
 
   EXPRESSION_NEGATE,
   EXPRESSION_ADDRESS,
@@ -62,8 +64,9 @@ struct Expression {
   size_t length; // STRING
   char* name; // IDENTIFIER
   Expression* callee; // CALL
-  Expression* arguments; // CALL?
-  Expression* operand; // CAST, LENGTH, DEREFERENCE, NEGATE, ADDRESS
+  Expression* arguments; // SYSCALL, CALL?
+  Expression* operand; // CAST, LENGTH, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  Expression* index; // INDEX
   Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
   Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
 
