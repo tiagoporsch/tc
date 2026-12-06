@@ -6,6 +6,7 @@
 
 static FILE* assembly_output;
 static Function* current_function;
+static size_t string_count;
 
 __attribute__((format(printf, 1, 2)))
 static void emit(char* format, ...) {
@@ -16,9 +17,21 @@ static void emit(char* format, ...) {
   fprintf(assembly_output, "\n");
 }
 
+// Values live in %rax.
+// Values whose size is less than 8 get zero or sign extended.
+// Values whose size is 16 use %rax for the first 8 bytes and %rdx for the last 8.
+
 // Pushes %rax into the stack.
 static void push() {
   emit("  push %%rax");
+}
+
+// Pushes a value of the given type into the stack, keeping its memory layout.
+static void push_value(Type* type) {
+  if (type->size == 16) {
+    emit("  push %%rdx");
+  }
+  push();
 }
 
 // Pops from the stack into `reg`.
@@ -41,6 +54,10 @@ static void load(Type* type) {
   case 8:
     emit("  mov (%%rax), %%rax");
     return;
+  case 16:
+    emit("  mov 8(%%rax), %%rdx");
+    emit("  mov (%%rax), %%rax");
+    return;
   }
   unreachable();
 }
@@ -59,6 +76,10 @@ static void store(Type* type) {
     return;
   case 8:
     emit("  mov %%rax, (%%rdi)");
+    return;
+  case 16:
+    emit("  mov %%rax, (%%rdi)");
+    emit("  mov %%rdx, 8(%%rdi)");
     return;
   }
   unreachable();
@@ -92,9 +113,11 @@ static void generate_address(Expression* expression) {
   case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
     return;
-  case EXPRESSION_LITERAL:
-  case EXPRESSION_CALL:
+  case EXPRESSION_INTEGER:
+  case EXPRESSION_STRING:
   case EXPRESSION_CAST:
+  case EXPRESSION_LENGTH:
+  case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
   case EXPRESSION_ADD:
@@ -108,38 +131,51 @@ static void generate_address(Expression* expression) {
 
 static void generate_expression(Expression* expression) {
   switch (expression->kind) {
-  case EXPRESSION_LITERAL:
-    switch (expression->literal->kind) {
-    case LITERAL_INTEGER:
-      emit("  movabsq $%" PRIu64 ", %%rax", expression->literal->integer);
-      return;
-    }
+  case EXPRESSION_INTEGER:
+    emit("  movabsq $%" PRIu64 ", %%rax", expression->integer);
     return;
+  case EXPRESSION_STRING: {
+    size_t id = string_count++;
+    emit("  .pushsection .rodata");
+    emit(".L.string.%zu:", id);
+    for (size_t i = 0; i < expression->length; i++) {
+      emit("  .byte %u", (unsigned char) expression->string[i]);
+    }
+    emit("  .popsection");
+    emit("  lea .L.string.%zu(%%rip), %%rax", id);
+    emit("  mov $%zu, %%rdx", expression->length);
+    return;
+  }
   case EXPRESSION_IDENTIFIER:
     generate_address(expression);
     load(expression->type);
     return;
 
+  case EXPRESSION_CAST:
+    generate_expression(expression->operand);
+    truncate(expression->type);
+    return;
+  case EXPRESSION_LENGTH:
+    generate_expression(expression->operand);
+    emit("  mov %%rdx, %%rax");
+    return;
+
   case EXPRESSION_CALL: {
-    size_t count = 0;
+    size_t arguments_size = 0;
     for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
       generate_expression(a);
-      push();
-      count++;
+      push_value(a->type);
+      arguments_size += a->type->size == 16 ? 16 : 8;
     }
     emit("  call %s", expression->function->name);
-    if (count > 0) {
-      emit("  add $%zu, %%rsp", 8 * count);
+    if (arguments_size > 0) {
+      emit("  add $%zu, %%rsp", arguments_size);
     }
     return;
   }
   case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
     load(expression->type);
-    return;
-  case EXPRESSION_CAST:
-    generate_expression(expression->operand);
-    truncate(expression->type);
     return;
 
   case EXPRESSION_NEGATE:

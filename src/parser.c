@@ -36,21 +36,8 @@ static bool optional(Token** cursor, const char* text) {
   return true;
 }
 
-// literal
-Literal* parse_literal(Token** cursor) {
-  Literal* literal = calloc(1, sizeof(Literal));
-
-  if ((*cursor)->kind == TOKEN_INTEGER) {
-    literal->kind = LITERAL_INTEGER;
-    literal->integer = (*cursor)->integer;
-    *cursor = (*cursor)->next;
-    return literal;
-  }
-
-  error("expected a literal");
-}
-
 // '*' type
+// '[' ']' type
 // type_integer
 Type* parse_type(Token** cursor) {
   Type* type = calloc(1, sizeof(Type));
@@ -58,6 +45,14 @@ Type* parse_type(Token** cursor) {
   if (optional(cursor, "*")) {
     type->kind = TYPE_POINTER;
     type->size = 8;
+    type->base = parse_type(cursor);
+    return type;
+  }
+
+  if (optional(cursor, "[")) {
+    expect(cursor, "]");
+    type->kind = TYPE_SLICE;
+    type->size = 16;
     type->base = parse_type(cursor);
     return type;
   }
@@ -84,8 +79,39 @@ Type* parse_type(Token** cursor) {
 
 Expression* parse_expression(Token** cursor);
 
+// '@' 'as' '(' type ',' expression ')'
+// '@' 'len' '(' expression ')'
+// '@' 'sizeof' '(' type ')'
+Expression* parse_builtin(Token** cursor) {
+  Expression* expression = calloc(1, sizeof(Expression));
+
+  expect(cursor, "@");
+
+  if (optional(cursor, "as")) {
+    expression->kind = EXPRESSION_CAST;
+    expect(cursor, "(");
+    expression->type = parse_type(cursor);
+    expect(cursor, ",");
+    expression->operand = parse_expression(cursor);
+    expect(cursor, ")");
+    return expression;
+  }
+
+  if (optional(cursor, "len")) {
+    expression->kind = EXPRESSION_LENGTH;
+    expect(cursor, "(");
+    expression->operand = parse_expression(cursor);
+    expect(cursor, ")");
+    return expression;
+  }
+
+  error("unknown builtin '@%s'", expect_identifier(cursor));
+}
+
 // '(' expression ')'
-// literal
+// builtin
+// integer
+// string
 // identifier
 Expression* parse_primary(Token** cursor) {
   if (optional(cursor, "(")) {
@@ -93,12 +119,25 @@ Expression* parse_primary(Token** cursor) {
     expect(cursor, ")");
     return expression;
   }
-  
+
+  if (peek(cursor, "@")) {
+    return parse_builtin(cursor);
+  }
+
   Expression* expression = calloc(1, sizeof(Expression));
 
   if ((*cursor)->kind == TOKEN_INTEGER) {
-    expression->kind = EXPRESSION_LITERAL;
-    expression->literal = parse_literal(cursor);
+    expression->kind = EXPRESSION_INTEGER;
+    expression->integer = (*cursor)->integer;
+    *cursor = (*cursor)->next;
+    return expression;
+  }
+
+  if ((*cursor)->kind == TOKEN_STRING) {
+    expression->kind = EXPRESSION_STRING;
+    expression->string = (*cursor)->string;
+    expression->length = (*cursor)->length;
+    *cursor = (*cursor)->next;
     return expression;
   }
 
@@ -116,7 +155,6 @@ Expression* parse_primary(Token** cursor) {
 // postfix:
 //   '(' (expression (',' expression)*)? ')'
 //   '.' '*'
-//   '.' 'as' '(' type ')'
 Expression* parse_postfix(Token** cursor) {
   Expression* expression = parse_primary(cursor);
 
@@ -138,17 +176,6 @@ Expression* parse_postfix(Token** cursor) {
     }
 
     if (optional(cursor, ".")) {
-      if (optional(cursor, "as")) {
-        expect(cursor, "(");
-        Expression* cast = calloc(1, sizeof(Expression));
-        cast->kind = EXPRESSION_CAST;
-        cast->operand = expression;
-        cast->type = parse_type(cursor);
-        expect(cursor, ")");
-        expression = cast;
-        continue;
-      }
-
       expect(cursor, "*");
       Expression* dereference = calloc(1, sizeof(Expression));
       dereference->kind = EXPRESSION_DEREFERENCE;

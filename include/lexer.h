@@ -9,7 +9,8 @@ typedef enum {
   TOKEN_PUNCTUATION,
   TOKEN_IDENTIFIER,
   TOKEN_INTEGER,
-	TOKEN_EOF,
+  TOKEN_STRING,
+  TOKEN_EOF,
 } TokenKind;
 struct Token {
 	Token* next;
@@ -17,6 +18,8 @@ struct Token {
 	char* text;
 
 	uint64_t integer; // INTEGER
+	char* string; // STRING
+	size_t length; // STRING
 };
 
 Token* tokenize(const char* path);

@@ -39,7 +39,7 @@ Token* tokenize(const char* path) {
 			}
 
 			TokenKind kind = TOKEN_IDENTIFIER;
-			static char* keywords[] = { "as", "fn", "return", "var" };
+			static char* keywords[] = { "fn", "return", "var" };
 			for (size_t i = 0; i < countof(keywords); i++) {
 				if (strlen(keywords[i]) == (size_t) (cursor - start) && !strncmp(keywords[i], start, cursor - start)) {
 					kind = TOKEN_KEYWORD;
@@ -48,6 +48,32 @@ Token* tokenize(const char* path) {
 			}
 
 			tail = tail->next = new_token(kind, start, cursor);
+		} else if (*cursor == '"') {
+			char* start = cursor++;
+			char* string = malloc(strlen(cursor) + 1);
+			size_t length = 0;
+			while (*cursor != '"') {
+				if (*cursor == '\0' || *cursor == '\n') {
+					error("unterminated string literal");
+				}
+				char c = *cursor++;
+				if (c == '\\') {
+					switch (*cursor++) {
+					case 'n': c = '\n'; break;
+					case 't': c = '\t'; break;
+					case '0': c = '\0'; break;
+					case '\\': c = '\\'; break;
+					case '"': c = '"'; break;
+					default: error("invalid escape sequence");
+					}
+				}
+				string[length++] = c;
+			}
+			cursor++;
+
+			tail = tail->next = new_token(TOKEN_STRING, start, cursor);
+			tail->string = string;
+			tail->length = length;
 		} else if (ispunct(*cursor)) {
 			char* start = cursor;
 			cursor++;

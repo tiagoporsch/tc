@@ -41,6 +41,7 @@ static bool type_equals(Type* a, Type* b) {
   case TYPE_INTEGER:
     return a->size == b->size && a->is_signed == b->is_signed;
   case TYPE_POINTER:
+  case TYPE_SLICE:
     return type_equals(a->base, b->base);
   }
   unreachable();
@@ -59,6 +60,11 @@ static const char* type_name(Type* type) {
     char* name = calloc(strlen(base) + 2, sizeof(char));
     sprintf(name, "*%s", base);
     return name;
+  case TYPE_SLICE:
+    const char* element = type_name(type->base);
+    char* slice = calloc(strlen(element) + 3, sizeof(char));
+    sprintf(slice, "[]%s", element);
+    return slice;
   }
   unreachable();
 }
@@ -126,9 +132,11 @@ static bool check_expression_addressable(Expression* expression) {
   case EXPRESSION_IDENTIFIER:
   case EXPRESSION_DEREFERENCE:
     return true;
-  case EXPRESSION_LITERAL:
-  case EXPRESSION_CALL:
+  case EXPRESSION_INTEGER:
+  case EXPRESSION_STRING:
   case EXPRESSION_CAST:
+  case EXPRESSION_LENGTH:
+  case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
   case EXPRESSION_ADD:
@@ -142,16 +150,20 @@ static bool check_expression_addressable(Expression* expression) {
 
 static void check_expression(Expression* expression) {
   switch (expression->kind) {
-  case EXPRESSION_LITERAL:
-    switch (expression->literal->kind) {
-    case LITERAL_INTEGER:
-      expression->type = calloc(1, sizeof(Type));
-      expression->type->kind = TYPE_INTEGER;
-      expression->type->size = 8;
-      expression->type->is_signed = true;
-      return;
-    }
-    unreachable();
+  case EXPRESSION_INTEGER:
+    expression->type = calloc(1, sizeof(Type));
+    expression->type->kind = TYPE_INTEGER;
+    expression->type->size = 8;
+    expression->type->is_signed = true;
+    return;
+  case EXPRESSION_STRING:
+    expression->type = calloc(1, sizeof(Type));
+    expression->type->kind = TYPE_SLICE;
+    expression->type->size = 16;
+    expression->type->base = calloc(1, sizeof(Type));
+    expression->type->base->kind = TYPE_INTEGER;
+    expression->type->base->size = 1;
+    return;
   case EXPRESSION_IDENTIFIER: {
     Symbol* symbol = symbol_lookup(expression->name);
     if (symbol->kind != SYMBOL_VARIABLE) {
@@ -161,6 +173,23 @@ static void check_expression(Expression* expression) {
     expression->type = symbol->variable->type;
     return;
   }
+
+  case EXPRESSION_CAST:
+    check_expression(expression->operand);
+    if (expression->operand->type->kind != TYPE_INTEGER || expression->type->kind != TYPE_INTEGER) {
+      error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
+    }
+    expression->type = expression->type;
+    return;
+  case EXPRESSION_LENGTH:
+    check_expression(expression->operand);
+    if (expression->operand->type->kind != TYPE_SLICE) {
+      error("'@len' needs a slice, but got %s", type_name(expression->operand->type));
+    }
+    expression->type = calloc(1, sizeof(Type));
+    expression->type->kind = TYPE_INTEGER;
+    expression->type->size = 8;
+    return;
 
   case EXPRESSION_CALL: {
     if (expression->callee->kind != EXPRESSION_IDENTIFIER) {
@@ -219,12 +248,6 @@ static void check_expression(Expression* expression) {
     expression->type->base = expression->operand->type;
     return;
 
-  case EXPRESSION_CAST:
-    check_expression(expression->operand);
-    if (expression->operand->type->kind != TYPE_INTEGER || expression->type->kind != TYPE_INTEGER) {
-      error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
-    }
-    return;
 
   case EXPRESSION_ADD:
   case EXPRESSION_SUBTRACT:
@@ -296,7 +319,7 @@ static void check_statement(Statement* statement) {
       );
     }
 
-    current_function->stack_size += 8;
+    current_function->stack_size += variable->type->size == 16 ? 16 : 8;
     variable->offset = -current_function->stack_size;
     symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
     return;
@@ -326,10 +349,13 @@ static void check_function(Function* function) {
   current_function = function;
   scope_enter();
 
-  size_t count = count_variables(function->parameters);
-  size_t index = 0;
-  for (Variable* p = function->parameters; p != nullptr; p = p->next, index++) {
-    p->offset = 16 + 8 * (int64_t) (count - 1 - index);
+  int64_t arguments_size = 0;
+  for (Variable* p = function->parameters; p != nullptr; p = p->next) {
+    arguments_size += p->type->size == 16 ? 16 : 8;
+  }
+  for (Variable* p = function->parameters; p != nullptr; p = p->next) {
+    arguments_size -= p->type->size == 16 ? 16 : 8;
+    p->offset = 16 + arguments_size;
     symbol_declare(SYMBOL_VARIABLE, p->name)->variable = p;
   }
 
