@@ -32,6 +32,10 @@ Token* tokenize(const char* path) {
 	while (*cursor != '\0') {
 		if (isspace(*cursor)) {
 			cursor++;
+		} else if (cursor[0] == '/' && cursor[1] == '/') {
+			while (*cursor != '\0' && *cursor != '\n') {
+				cursor++;
+			}
 		} else if (isalpha(*cursor) || *cursor == '_') {
 			char* start = cursor;
 			while (isalnum(*cursor) || *cursor == '_') {
