@@ -43,7 +43,7 @@ Token* tokenize(const char* path) {
       }
 
       TokenKind kind = TOKEN_IDENTIFIER;
-      static char* keywords[] = { "fn", "return", "var" };
+      static char* keywords[] = { "fn", "import", "return", "var" };
       for (size_t i = 0; i < countof(keywords); i++) {
         if (strlen(keywords[i]) == (size_t) (cursor - start) && !strncmp(keywords[i], start, cursor - start)) {
           kind = TOKEN_KEYWORD;
@@ -94,7 +94,27 @@ Token* tokenize(const char* path) {
       error("invalid token");
     }
   }
-  tail = tail->next = new_token(TOKEN_EOF, cursor, cursor);
+  tail->next = new_token(TOKEN_EOF, cursor, cursor);
+
+  for (Token* token = &head; token->kind != TOKEN_EOF; token = token->next) {
+    if (strcmp(token->next->text, "import") != 0) {
+      continue;
+    }
+    if (token->next->next->kind != TOKEN_STRING) {
+      error("expected a string");
+    }
+    for (size_t i = 0; i < token->next->next->length; i++) {
+      if (token->next->next->string[i] == '\0') {
+        error("zero byte in import string");
+      }
+    }
+    token->next->next->string[token->next->next->length] = '\0';
+    if (strcmp(token->next->next->next->text, ";") != 0) {
+      error("expected a ';'");
+    }
+    tail = tail->next = tokenize(token->next->next->string);
+    token->next = token->next->next->next->next;
+  }
 
   return head.next;
 }
