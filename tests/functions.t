@@ -111,13 +111,6 @@ fn main(): i64 {
   return 0;
 }
 
-// case: values can't be ignored
-// error: value of type i64 is ignored
-fn main(): i64 {
-  1;
-  return 0;
-}
-
 // case: void can't be negated
 // error: '-' needs an integer operand, but got void
 fn nothing() {}

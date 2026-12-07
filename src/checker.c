@@ -368,9 +368,6 @@ static void check_statement(Statement* statement) {
     return;
   case STATEMENT_EXPRESSION:
     check_expression(statement->expression);
-    if (statement->expression->type->kind != TYPE_VOID) {
-      error("value of type %s is ignored", type_name(statement->expression->type));
-    }
     return;
   }
 }

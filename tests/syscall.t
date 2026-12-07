@@ -66,10 +66,3 @@ fn nothing() {}
 fn main(): i64 {
   return @syscall(nothing());
 }
-
-// case: the result can't be ignored
-// error: value of type i64 is ignored
-fn main(): i64 {
-  @syscall(39);
-  return 0;
-}
