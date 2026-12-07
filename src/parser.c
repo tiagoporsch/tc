@@ -38,6 +38,7 @@ static bool optional(Token** cursor, const char* text) {
 
 // '*' type
 // '[' ']' type
+// '?' type
 // type_integer
 Type* parse_type(Token** cursor) {
   Type* type = calloc(1, sizeof(Type));
@@ -54,6 +55,13 @@ Type* parse_type(Token** cursor) {
     type->kind = TYPE_SLICE;
     type->size = 16;
     type->base = parse_type(cursor);
+    return type;
+  }
+
+  if (optional(cursor, "?")) {
+    type->kind = TYPE_OPTIONAL;
+    type->base = parse_type(cursor);
+    type->size = 8 + type->base->size;
     return type;
   }
 
@@ -122,9 +130,10 @@ Expression* parse_builtin(Token** cursor) {
 
 // '(' expression ')'
 // builtin
-// integer
-// string
 // identifier
+// string
+// integer
+// 'null'
 Expression* parse_primary(Token** cursor) {
   if (optional(cursor, "(")) {
     Expression* expression = parse_expression(cursor);
@@ -159,38 +168,25 @@ Expression* parse_primary(Token** cursor) {
     return expression;
   }
 
+  if (optional(cursor, "null")) {
+    expression->kind = EXPRESSION_NULL;
+    return expression;
+  }
+
   error("expected an expression");
 }
 
 // primary postfix*
 //
 // postfix:
-//   '.' '*'
-//   '[' expression ']'
 //   '(' (expression (',' expression)*)? ')'
+//   '[' expression ']'
+//   '.' '*'
+//   '!'
 Expression* parse_postfix(Token** cursor) {
   Expression* expression = parse_primary(cursor);
 
   while (true) {
-    if (optional(cursor, ".")) {
-      expect(cursor, "*");
-      Expression* dereference = calloc(1, sizeof(Expression));
-      dereference->kind = EXPRESSION_DEREFERENCE;
-      dereference->operand = expression;
-      expression = dereference;
-      continue;
-    }
-
-    if (optional(cursor, "[")) {
-      Expression* index = calloc(1, sizeof(Expression));
-      index->kind = EXPRESSION_INDEX;
-      index->operand = expression;
-      index->index = parse_expression(cursor);
-      expect(cursor, "]");
-      expression = index;
-      continue;
-    }
-
     if (optional(cursor, "(")) {
       Expression* call = calloc(1, sizeof(Expression));
       call->kind = EXPRESSION_CALL;
@@ -204,6 +200,33 @@ Expression* parse_postfix(Token** cursor) {
       }
       call->arguments = head.next;
       expression = call;
+      continue;
+    }
+
+    if (optional(cursor, "[")) {
+      Expression* index = calloc(1, sizeof(Expression));
+      index->kind = EXPRESSION_INDEX;
+      index->operand = expression;
+      index->index = parse_expression(cursor);
+      expect(cursor, "]");
+      expression = index;
+      continue;
+    }
+
+    if (optional(cursor, ".")) {
+      expect(cursor, "*");
+      Expression* dereference = calloc(1, sizeof(Expression));
+      dereference->kind = EXPRESSION_DEREFERENCE;
+      dereference->operand = expression;
+      expression = dereference;
+      continue;
+    }
+
+    if (optional(cursor, "!")) {
+      Expression* unwrap = calloc(1, sizeof(Expression));
+      unwrap->kind = EXPRESSION_UNWRAP;
+      unwrap->operand = expression;
+      expression = unwrap;
       continue;
     }
 
@@ -276,8 +299,8 @@ Expression* parse_expression(Token** cursor) {
 }
 
 // '{' statement* '}'
-// 'return' expression? ';'
 // 'var' identifier ':' type '=' expression ';'
+// 'return' expression? ';'
 // expression ('=' expression)? ';'
 Statement* parse_statement(Token** cursor) {
   Statement* statement = calloc(1, sizeof(Statement));
@@ -292,15 +315,6 @@ Statement* parse_statement(Token** cursor) {
     return statement;
   }
 
-  if (optional(cursor, "return")) {
-    statement->kind = STATEMENT_RETURN;
-    if (!optional(cursor, ";")) {
-      statement->expression = parse_expression(cursor);
-      expect(cursor, ";");
-    }
-    return statement;
-  }
-
   if (optional(cursor, "var")) {
     statement->kind = STATEMENT_VARIABLE;
     statement->variable = calloc(1, sizeof(Variable));
@@ -310,6 +324,15 @@ Statement* parse_statement(Token** cursor) {
     expect(cursor, "=");
     statement->expression = parse_expression(cursor);
     expect(cursor, ";");
+    return statement;
+  }
+
+  if (optional(cursor, "return")) {
+    statement->kind = STATEMENT_RETURN;
+    if (!optional(cursor, ";")) {
+      statement->expression = parse_expression(cursor);
+      expect(cursor, ";");
+    }
     return statement;
   }
 

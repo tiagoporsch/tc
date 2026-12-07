@@ -18,11 +18,6 @@ static void emit(char* format, ...) {
   fprintf(assembly_output, "\n");
 }
 
-// Every expression leaves its value on top of the stack, laid out as it is in
-// memory and padded to type_alignment(type) bytes. Integers narrower than 8
-// bytes fill their whole slot: sign extended if signed, zero extended
-// otherwise.
-
 // Extends the integer in %rax so that it fills 8 bytes, wrapping it to the given type.
 static void truncate(Type* type) {
   switch (type->size) {
@@ -112,11 +107,13 @@ static void generate_address(Expression* expression) {
     emit("  add %%rdi, %%rax");
     emit("  push %%rax");
     return;
+  case EXPRESSION_NULL:
   case EXPRESSION_INTEGER:
   case EXPRESSION_STRING:
   case EXPRESSION_CAST:
   case EXPRESSION_LENGTH:
   case EXPRESSION_SYSCALL:
+  case EXPRESSION_UNWRAP:
   case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
@@ -131,6 +128,11 @@ static void generate_address(Expression* expression) {
 
 static void generate_expression(Expression* expression) {
   switch (expression->kind) {
+  case EXPRESSION_NULL:
+    for (int64_t offset = 0; offset < align(expression->type->size, 8); offset += 8) {
+      emit("  push $0");
+    }
+    return;
   case EXPRESSION_INTEGER:
     emit("  movabsq $%" PRIu64 ", %%rax", expression->integer);
     emit("  push %%rax");
@@ -156,30 +158,51 @@ static void generate_expression(Expression* expression) {
 
   case EXPRESSION_CAST:
     generate_expression(expression->operand);
-    emit("  pop %%rax");
-    truncate(expression->type);
-    emit("  push %%rax");
+    if (expression->type->kind == TYPE_OPTIONAL) {
+      emit("  push $1");
+    } else {
+      emit("  pop %%rax");
+      truncate(expression->type);
+      emit("  push %%rax");
+    }
     return;
   case EXPRESSION_LENGTH:
-    // Drop the slice's data pointer, leaving its length.
+    // Drop the slice's pointer, leaving just its length.
     generate_expression(expression->operand);
     emit("  add $8, %%rsp");
     return;
   case EXPRESSION_SYSCALL: {
     static const char* registers[] = { "%rax", "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" };
-    size_t count = 0;
+    size_t argument_count = 0;
     for (Expression* a = expression->arguments; a != nullptr; a = a->next) {
       generate_expression(a);
-      count++;
+      argument_count++;
     }
-    while (count > 0) {
-      emit("  pop %s", registers[--count]);
+    while (argument_count > 0) {
+      emit("  pop %s", registers[--argument_count]);
     }
     emit("  syscall");
     emit("  push %%rax");
     return;
   }
 
+  case EXPRESSION_UNWRAP:
+    // Pop the tag, leaving the value. Unwrapping null crashes.
+    generate_expression(expression->operand);
+    emit("  pop %%rax");
+    emit("  test %%rax, %%rax");
+    emit("  jnz 1f");
+    emit("  ud2");
+    emit("1:");
+    return;
+  case EXPRESSION_DEREFERENCE:
+    generate_expression(expression->operand);
+    load(expression->type);
+    return;
+  case EXPRESSION_INDEX:
+    generate_address(expression);
+    load(expression->type);
+    return;
   case EXPRESSION_CALL: {
     // Reserve the return value's slot.
     if (expression->type->size > 0) {
@@ -196,14 +219,6 @@ static void generate_expression(Expression* expression) {
     }
     return;
   }
-  case EXPRESSION_DEREFERENCE:
-    generate_expression(expression->operand);
-    load(expression->type);
-    return;
-  case EXPRESSION_INDEX:
-    generate_address(expression);
-    load(expression->type);
-    return;
 
   case EXPRESSION_NEGATE:
     generate_expression(expression->operand);

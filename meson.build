@@ -25,6 +25,7 @@ foreach name : [
   'hello',
   'indexing',
   'integers',
+  'optionals',
   'pointers',
   'slices',
   'syntax',

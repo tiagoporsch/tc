@@ -31,6 +31,37 @@ struct Scope {
 static Scope* current_scope;
 static Function* current_function;
 
+static const char* type_name(Type* type) {
+  switch (type->kind) {
+  case TYPE_VOID:
+    return "void";
+  case TYPE_INTEGER: {
+    char* integer = calloc(22, sizeof(char));
+    sprintf(integer, "%c%zu", type->is_signed ? 'i' : 'u', type->size * 8);
+    return integer;
+  }
+  case TYPE_POINTER: {
+    const char* base = type_name(type->base);
+    char* name = calloc(strlen(base) + 2, sizeof(char));
+    sprintf(name, "*%s", base);
+    return name;
+  }
+  case TYPE_SLICE: {
+    const char* base = type_name(type->base);
+    char* name = calloc(strlen(base) + 3, sizeof(char));
+    sprintf(name, "[]%s", base);
+    return name;
+  }
+  case TYPE_OPTIONAL: {
+    const char* base = type_name(type->base);
+    char* name = calloc(strlen(base) + 2, sizeof(char));
+    sprintf(name, "?%s", base);
+    return name;
+  }
+  }
+  unreachable();
+}
+
 static bool type_equals(Type* a, Type* b) {
   if (a->kind != b->kind) {
     return false;
@@ -42,31 +73,58 @@ static bool type_equals(Type* a, Type* b) {
     return a->size == b->size && a->is_signed == b->is_signed;
   case TYPE_POINTER:
   case TYPE_SLICE:
+  case TYPE_OPTIONAL:
     return type_equals(a->base, b->base);
   }
   unreachable();
 }
 
-static const char* type_name(Type* type) {
-  switch (type->kind) {
-  case TYPE_VOID:
-    return "void";
-  case TYPE_INTEGER:
-    char* integer = calloc(22, sizeof(char));
-    sprintf(integer, "%c%zu", type->is_signed ? 'i' : 'u', type->size * 8);
-    return integer;
-  case TYPE_POINTER:
-    const char* base = type_name(type->base);
-    char* name = calloc(strlen(base) + 2, sizeof(char));
-    sprintf(name, "*%s", base);
-    return name;
-  case TYPE_SLICE:
-    const char* element = type_name(type->base);
-    char* slice = calloc(strlen(element) + 3, sizeof(char));
-    sprintf(slice, "[]%s", element);
-    return slice;
+// Coerce `expression` to type `target`, if it's not already.
+// Wraps it with an EXPRESSION_CAST if necessary and trivial.
+// Returns true if able to coerce or unnecessary, false otherwise.
+static bool maybe_coerce(Expression** expression, Type* target) {
+  Type* type = (*expression)->type;
+
+  if (type_equals(type, target)) {
+    return true;
   }
-  unreachable();
+
+  if (target->kind == TYPE_INTEGER) {
+    if ((*expression)->kind == EXPRESSION_INTEGER) {
+      size_t bits = target->size * 8 - target->is_signed;
+      if (bits >= 64 || (*expression)->integer >> bits == 0) {
+        (*expression)->type = target;
+        return true;
+      }
+    } else if (type->kind == TYPE_INTEGER) {
+      if (target->size > type->size && (target->is_signed || !type->is_signed)) {
+        Expression* cast = calloc(1, sizeof(Expression));
+        cast->kind = EXPRESSION_CAST;
+        cast->next = (*expression)->next;
+        cast->operand = *expression;
+        cast->type = target;
+        *expression = cast;
+        return true;
+      }
+    }
+  }
+
+  if (target->kind == TYPE_OPTIONAL) {
+    if ((*expression)->kind == EXPRESSION_NULL) {
+      (*expression)->type = target;
+      return true;
+    } else if (maybe_coerce(expression, target->base)) {
+      Expression* cast = calloc(1, sizeof(Expression));
+      cast->kind = EXPRESSION_CAST;
+      cast->next = (*expression)->next;
+      cast->operand = *expression;
+      cast->type = target;
+      *expression = cast;
+      return true;
+    }
+  }
+
+  return false;
 }
 
 static void scope_enter() {
@@ -133,11 +191,13 @@ static bool check_expression_addressable(Expression* expression) {
   case EXPRESSION_DEREFERENCE:
   case EXPRESSION_INDEX:
     return true;
+  case EXPRESSION_NULL:
   case EXPRESSION_INTEGER:
   case EXPRESSION_STRING:
   case EXPRESSION_CAST:
   case EXPRESSION_LENGTH:
   case EXPRESSION_SYSCALL:
+  case EXPRESSION_UNWRAP:
   case EXPRESSION_CALL:
   case EXPRESSION_NEGATE:
   case EXPRESSION_ADDRESS:
@@ -152,6 +212,13 @@ static bool check_expression_addressable(Expression* expression) {
 
 static void check_expression(Expression* expression) {
   switch (expression->kind) {
+  case EXPRESSION_NULL:
+    expression->type = calloc(1, sizeof(Type));
+    expression->type->kind = TYPE_OPTIONAL;
+    expression->type->size = 8;
+    expression->type->base = calloc(1, sizeof(Type));
+    expression->type->base->kind = TYPE_VOID;
+    return;
   case EXPRESSION_INTEGER:
     expression->type = calloc(1, sizeof(Type));
     expression->type->kind = TYPE_INTEGER;
@@ -181,7 +248,6 @@ static void check_expression(Expression* expression) {
     if (expression->operand->type->kind != TYPE_INTEGER || expression->type->kind != TYPE_INTEGER) {
       error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
     }
-    expression->type = expression->type;
     return;
   case EXPRESSION_LENGTH:
     check_expression(expression->operand);
@@ -210,6 +276,13 @@ static void check_expression(Expression* expression) {
     return;
   }
 
+  case EXPRESSION_UNWRAP:
+    check_expression(expression->operand);
+    if (expression->operand->type->kind != TYPE_OPTIONAL) {
+      error("'!' needs an optional, but got %s", type_name(expression->operand->type));
+    }
+    expression->type = expression->operand->type->base;
+    return;
   case EXPRESSION_DEREFERENCE:
     check_expression(expression->operand);
     if (expression->operand->type->kind != TYPE_POINTER) {
@@ -232,6 +305,7 @@ static void check_expression(Expression* expression) {
     if (expression->callee->kind != EXPRESSION_IDENTIFIER) {
       error("only functions can be called");
     }
+
     Symbol* symbol = symbol_lookup(expression->callee->name);
     if (symbol->kind != SYMBOL_FUNCTION) {
       error("'%s' is not a function", expression->callee->name);
@@ -245,12 +319,12 @@ static void check_expression(Expression* expression) {
     }
 
     Variable* parameter = function->parameters;
-    Expression* argument = expression->arguments;
-    for (; argument != nullptr; parameter = parameter->next, argument = argument->next) {
-      check_expression(argument);
-      if (!type_equals(argument->type, parameter->type)) {
+    Expression** argument = &expression->arguments;
+    for (; *argument != nullptr; parameter = parameter->next, argument = &(*argument)->next) {
+      check_expression(*argument);
+      if (!maybe_coerce(argument, parameter->type)) {
         error("parameter '%s' of '%s' is %s, but the argument is %s",
-          parameter->name, function->name, type_name(parameter->type), type_name(argument->type)
+          parameter->name, function->name, type_name(parameter->type), type_name((*argument)->type)
         );
       }
     }
@@ -278,21 +352,33 @@ static void check_expression(Expression* expression) {
     expression->type->base = expression->operand->type;
     return;
 
-
   case EXPRESSION_ADD:
   case EXPRESSION_SUBTRACT:
   case EXPRESSION_MULTIPLY:
-  case EXPRESSION_DIVIDE:
+  case EXPRESSION_DIVIDE: {
     check_expression(expression->left);
     check_expression(expression->right);
-    if (expression->left->type->kind != TYPE_INTEGER || !type_equals(expression->left->type, expression->right->type)) {
-      error("binary expression needs integer operands of the same type, but got %s and %s",
+    if (expression->left->type->kind != TYPE_INTEGER || expression->right->type->kind != TYPE_INTEGER) {
+      error("binary expression needs integer operands, but got %s and %s",
+        type_name(expression->left->type), type_name(expression->right->type)
+      );
+    }
+    if (expression->left->kind == EXPRESSION_INTEGER) {
+      maybe_coerce(&expression->left, expression->right->type);
+    }
+    if (!maybe_coerce(&expression->right, expression->left->type)) {
+      maybe_coerce(&expression->left, expression->right->type);
+    }
+    if (!type_equals(expression->left->type, expression->right->type)) {
+      error("binary expression needs compatible integer operands, but got %s and %s",
         type_name(expression->left->type), type_name(expression->right->type)
       );
     }
     expression->type = expression->left->type;
     return;
   }
+  }
+  unreachable();
 }
 
 static bool check_statement_terminates(Statement* statement) {
@@ -323,32 +409,30 @@ static void check_statement(Statement* statement) {
     }
     scope_leave();
     return;
-  case STATEMENT_RETURN: {
-    Type* type;
-    if (statement->expression != nullptr) {
-      check_expression(statement->expression);
-      type = statement->expression->type;
+  case STATEMENT_RETURN:
+    if (statement->expression == nullptr) {
+      if (current_function->type->kind != TYPE_VOID) {
+        error("function '%s' returns %s, but this returns void",
+          current_function->name, type_name(current_function->type)
+        );
+      }
     } else {
-      type = calloc(1, sizeof(Type));
-      type->kind = TYPE_VOID;
-    }
-    if (!type_equals(type, current_function->type)) {
-      error("function '%s' returns %s, but this returns %s",
-        current_function->name, type_name(current_function->type), type_name(type)
-      );
+      check_expression(statement->expression);
+      if (!maybe_coerce(&statement->expression, current_function->type)) {
+        error("function '%s' returns %s, but this returns %s",
+          current_function->name, type_name(current_function->type), type_name(statement->expression->type)
+        );
+      }
     }
     return;
-  }
   case STATEMENT_VARIABLE: {
     Variable* variable = statement->variable;
-
     check_expression(statement->expression);
-    if (!type_equals(statement->expression->type, variable->type)) {
+    if (!maybe_coerce(&statement->expression, variable->type)) {
       error("variable '%s' is %s, but its initializer is %s",
         variable->name, type_name(variable->type), type_name(statement->expression->type)
       );
     }
-
     current_function->stack_size += align(variable->type->size, 8);
     variable->offset = -current_function->stack_size;
     symbol_declare(SYMBOL_VARIABLE, variable->name)->variable = variable;
@@ -360,7 +444,7 @@ static void check_statement(Statement* statement) {
       error("can't assign to this expression");
     }
     check_expression(statement->expression);
-    if (!type_equals(statement->expression->type, statement->target->type)) {
+    if (!maybe_coerce(&statement->expression, statement->target->type)) {
       error("can't assign %s to %s",
         type_name(statement->expression->type), type_name(statement->target->type)
       );
@@ -376,8 +460,6 @@ static void check_function(Function* function) {
   current_function = function;
   scope_enter();
 
-  // The caller reserves the return value's slot, then pushes the arguments in
-  // order, so the last argument ends up closest to the return address.
   int64_t arguments_size = 0;
   for (Variable* p = function->parameters; p != nullptr; p = p->next) {
     arguments_size += align(p->type->size, 8);

@@ -84,9 +84,9 @@ fn main(): i64 {
 }
 
 // case: elements have the slice's element type
-// error: variable 'x' is i64, but its initializer is u8
+// error: variable 'x' is i8, but its initializer is u8
 fn main(): i64 {
   var s: []u8 = "a";
-  var x: i64 = s[0];
+  var x: i8 = s[0];
   return 0;
 }

@@ -93,17 +93,39 @@ fn main(): i64 {
   return @as(i64, identity(@as(i16, -128))) + 200;
 }
 
-// case: integer literals are i64
-// error: variable 'x' is u8, but its initializer is i64
+// case: integer literals take the type they're used as
+// exit: 255
 fn main(): i64 {
-  var x: u8 = 5;
+  var x: u8 = 255;
+  return x;
+}
+
+// case: integer literals must fit their type
+// error: variable 'x' is i8, but its initializer is i64
+fn main(): i64 {
+  var x: i8 = 128;
   return 0;
 }
 
-// case: binary operands must have the same type
-// error: binary expression needs integer operands of the same type, but got i64 and u8
+// case: literal operands take the other operand's type
+// exit: 4
 fn main(): i64 {
-  return 1 + @as(u8, 1);
+  var x: u8 = 250;
+  return 10 + x; // u8 arithmetic wraps
+}
+
+// case: binary operands widen to the wider type
+// exit: 44
+fn main(): i64 {
+  var x: u8 = 200;
+  var y: i16 = 100;
+  return x + y - 256;
+}
+
+// case: binary operands must have a common type
+// error: binary expression needs compatible integer operands, but got i8 and u64
+fn main(): i64 {
+  return @as(i8, 1) + @as(u64, 1);
 }
 
 // case: no implicit conversion between integer types

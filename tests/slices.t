@@ -89,7 +89,7 @@ fn main(): i64 {
 }
 
 // case: no arithmetic on slices
-// error: binary expression needs integer operands of the same type, but got []u8 and []u8
+// error: binary expression needs integer operands, but got []u8 and []u8
 fn main(): i64 {
   var a: []u8 = "a" + "b";
   return 0;

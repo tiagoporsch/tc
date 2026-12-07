@@ -14,12 +14,13 @@ typedef enum {
   TYPE_INTEGER,
   TYPE_POINTER,
   TYPE_SLICE,
+  TYPE_OPTIONAL,
 } TypeKind;
 struct Type {
   TypeKind kind;
   size_t size;
   bool is_signed; // INTEGER
-  Type* base; // POINTER, SLICE
+  Type* base; // POINTER, SLICE, OPTIONAL
 };
 
 struct Variable {
@@ -34,6 +35,7 @@ struct Variable {
 };
 
 typedef enum {
+  EXPRESSION_NULL,
   EXPRESSION_INTEGER,
   EXPRESSION_STRING,
   EXPRESSION_IDENTIFIER,
@@ -42,6 +44,7 @@ typedef enum {
   EXPRESSION_LENGTH,
   EXPRESSION_SYSCALL,
 
+  EXPRESSION_UNWRAP,
   EXPRESSION_DEREFERENCE,
   EXPRESSION_INDEX,
   EXPRESSION_CALL,
@@ -65,7 +68,7 @@ struct Expression {
   char* name; // IDENTIFIER
   Expression* callee; // CALL
   Expression* arguments; // SYSCALL, CALL?
-  Expression* operand; // CAST, LENGTH, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  Expression* operand; // CAST, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
   Expression* index; // INDEX
   Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
   Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
@@ -78,9 +81,9 @@ struct Expression {
 
 typedef enum {
   STATEMENT_BLOCK,
-  STATEMENT_RETURN,
   STATEMENT_VARIABLE,
   STATEMENT_ASSIGNMENT,
+  STATEMENT_RETURN,
   STATEMENT_EXPRESSION,
 } StatementKind;
 struct Statement {
@@ -89,7 +92,7 @@ struct Statement {
 
   // Set by parser
   Statement* statements; // BLOCK?
-  Expression* expression; // RETURN?, VARIABLE, ASSIGNMENT, EXPRESSION
+  Expression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION
   Variable* variable; // VARIABLE
   Expression* target; // ASSIGNMENT
 };
