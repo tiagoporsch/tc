@@ -2,117 +2,109 @@
 
 #include "lexer.h"
 
-typedef struct Variable Variable;
-typedef struct Expression Expression;
-typedef struct Statement Statement;
-typedef struct Function Function;
-typedef struct Program Program;
+typedef struct SyntaxType SyntaxType;
+typedef struct SyntaxVariable SyntaxVariable;
+typedef struct SyntaxTypeParameter SyntaxTypeParameter;
+typedef struct SyntaxExpression SyntaxExpression;
+typedef struct SyntaxStatement SyntaxStatement;
+typedef struct SyntaxFunction SyntaxFunction;
+typedef struct SyntaxProgram SyntaxProgram;
 
-typedef struct Type Type;
 typedef enum {
-  TYPE_VOID,
-  TYPE_INTEGER,
-  TYPE_POINTER,
-  TYPE_SLICE,
-  TYPE_OPTIONAL,
-} TypeKind;
-struct Type {
-  TypeKind kind;
-  size_t size;
-  bool is_signed; // INTEGER
-  Type* base; // POINTER, SLICE, OPTIONAL
+  SYNTAX_TYPE_NAME,
+  SYNTAX_TYPE_POINTER,
+  SYNTAX_TYPE_SLICE,
+  SYNTAX_TYPE_OPTIONAL,
+} SyntaxTypeKind;
+struct SyntaxType {
+  SyntaxType* next;
+  SyntaxTypeKind kind;
+
+  char* name; // NAME
+  SyntaxType* base; // POINTER, SLICE, OPTIONAL
 };
 
-struct Variable {
-  Variable* next;
-
-  // Set by parser
+struct SyntaxVariable {
+  SyntaxVariable* next;
   char* name;
-  Type* type;
+  SyntaxType* type;
+};
 
-  // Set by checker
-  int64_t offset;
+struct SyntaxTypeParameter {
+  SyntaxTypeParameter* next;
+  char* name;
 };
 
 typedef enum {
-  EXPRESSION_NULL,
-  EXPRESSION_INTEGER,
-  EXPRESSION_STRING,
-  EXPRESSION_IDENTIFIER,
+  SYNTAX_EXPRESSION_NULL,
+  SYNTAX_EXPRESSION_INTEGER,
+  SYNTAX_EXPRESSION_STRING,
+  SYNTAX_EXPRESSION_IDENTIFIER,
 
-  EXPRESSION_CAST,
-  EXPRESSION_LENGTH,
-  EXPRESSION_SYSCALL,
+  SYNTAX_EXPRESSION_CAST,
+  SYNTAX_EXPRESSION_LENGTH,
+  SYNTAX_EXPRESSION_SYSCALL,
+  SYNTAX_EXPRESSION_SIZE,
+  SYNTAX_EXPRESSION_SLICE,
 
-  EXPRESSION_UNWRAP,
-  EXPRESSION_DEREFERENCE,
-  EXPRESSION_INDEX,
-  EXPRESSION_CALL,
+  SYNTAX_EXPRESSION_UNWRAP,
+  SYNTAX_EXPRESSION_DEREFERENCE,
+  SYNTAX_EXPRESSION_INDEX,
+  SYNTAX_EXPRESSION_CALL,
 
-  EXPRESSION_NEGATE,
-  EXPRESSION_ADDRESS,
+  SYNTAX_EXPRESSION_NEGATE,
+  SYNTAX_EXPRESSION_ADDRESS,
 
-  EXPRESSION_ADD,
-  EXPRESSION_SUBTRACT,
-  EXPRESSION_MULTIPLY,
-  EXPRESSION_DIVIDE,
-} ExpressionKind;
-struct Expression {
-  Expression* next;
-  ExpressionKind kind;
+  SYNTAX_EXPRESSION_ADD,
+  SYNTAX_EXPRESSION_SUBTRACT,
+  SYNTAX_EXPRESSION_MULTIPLY,
+  SYNTAX_EXPRESSION_DIVIDE,
+} SyntaxExpressionKind;
+struct SyntaxExpression {
+  SyntaxExpression* next;
+  SyntaxExpressionKind kind;
 
-  // Set by parser
   uint64_t integer; // INTEGER
   char* string; // STRING
   size_t length; // STRING
   char* name; // IDENTIFIER
-  Expression* callee; // CALL
-  Expression* arguments; // SYSCALL, CALL?
-  Expression* operand; // CAST, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
-  Expression* index; // INDEX
-  Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
-  Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
-
-  // Set by checker
-  Type* type; // (Parser: CAST)
-  Variable* variable; // IDENTIFIER
-  Function* function; // CALL
+  SyntaxType* type; // CAST, SIZE, SLICE
+  SyntaxExpression* callee; // CALL
+  SyntaxType* type_arguments; // CALL?
+  SyntaxExpression* arguments; // SYSCALL, CALL?, SLICE
+  SyntaxExpression* operand; // CAST, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  SyntaxExpression* index; // INDEX
+  SyntaxExpression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  SyntaxExpression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
 };
 
 typedef enum {
-  STATEMENT_BLOCK,
-  STATEMENT_VARIABLE,
-  STATEMENT_ASSIGNMENT,
-  STATEMENT_RETURN,
-  STATEMENT_EXPRESSION,
-} StatementKind;
-struct Statement {
-  Statement* next;
-  StatementKind kind;
-
-  // Set by parser
-  Statement* statements; // BLOCK?
-  Expression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION
-  Variable* variable; // VARIABLE
-  Expression* target; // ASSIGNMENT
+  SYNTAX_STATEMENT_BLOCK,
+  SYNTAX_STATEMENT_VARIABLE,
+  SYNTAX_STATEMENT_ASSIGNMENT,
+  SYNTAX_STATEMENT_RETURN,
+  SYNTAX_STATEMENT_EXPRESSION,
+} SyntaxStatementKind;
+struct SyntaxStatement {
+  SyntaxStatement* next;
+  SyntaxStatementKind kind;
+  SyntaxStatement* statements; // BLOCK?
+  SyntaxVariable* variable; // VARIABLE
+  SyntaxExpression* target; // ASSIGNMENT
+  SyntaxExpression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION
 };
 
-struct Function {
-  Function* next;
-
-  // Set by parser
+struct SyntaxFunction {
+  SyntaxFunction* next;
   char* name;
-  Variable* parameters; // ?
-  Type* type;
-  Statement* statement;
-
-  // Set by checker
-  int64_t stack_size;
-  int64_t return_offset;
+  SyntaxTypeParameter* type_parameters; // ?
+  SyntaxVariable* parameters; // ?
+  SyntaxType* type; // ?
+  SyntaxStatement* body;
 };
 
-struct Program {
-  Function* functions;
+struct SyntaxProgram {
+  SyntaxFunction* functions;
 };
 
-Program* parse(Token* tokens);
+SyntaxProgram* parse(Token* tokens);

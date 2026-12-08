@@ -75,3 +75,31 @@ fn main(): i64 {
   var a: ?i64 = 1;
   return a;
 }
+
+// case: storing an optional keeps the next element
+// exit: 5
+fn main(): i64 {
+  var s: []?u8 = @slice(?u8, @syscall(9, 0, 4096, 3, 34), 2);
+  s[1] = 5;
+  s[0] = null;
+  return @as(i64, s[1]!);
+}
+
+// case: optionals in memory keep their sign
+// exit: 8
+fn main(): i64 {
+  var s: []?i8 = @slice(?i8, @syscall(9, 0, 4096, 3, 34), 2);
+  s[0] = @as(i8, -4);
+  s[1] = @as(i8, 2);
+  return @as(i64, s[0]!) / @as(i64, s[1]!) + 10; // -2 + 10, but 126 + 10 if zero extended
+}
+
+// case: nested optionals in memory
+// exit: 9
+fn main(): i64 {
+  var s: []??u16 = @slice(??u16, @syscall(9, 0, 4096, 3, 34), 3);
+  s[0] = @as(u16, 4);
+  s[2] = @as(u16, 5);
+  s[1] = null;
+  return @as(i64, s[0]!! + s[2]!!);
+}

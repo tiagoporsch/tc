@@ -2,6 +2,6 @@
 
 #include <stdio.h>
 
-#include "parser.h"
+#include "checker.h"
 
-void generate(Program* program, FILE* output);
+void generate(CheckedProgram* program, FILE* output);

@@ -22,6 +22,7 @@ runner = find_program('tests/run.sh')
 foreach name : [
   'casts',
   'functions',
+  'generics',
   'hello',
   'indexing',
   'integers',
