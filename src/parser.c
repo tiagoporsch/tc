@@ -73,7 +73,7 @@ SyntaxExpression* parse_expression(Token** cursor);
 // 'sizeof' '(' type ')'
 // 'slice' '(' type ',' expression ',' expression ')'
 // 'syscall' '(' expression (',' expression)* ')'
-SyntaxExpression* parse_builtin(Token** cursor) {
+SyntaxExpression* parse_expression_builtin(Token** cursor) {
   SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
 
   if (optional(cursor, "as")) {
@@ -134,7 +134,7 @@ SyntaxExpression* parse_builtin(Token** cursor) {
 // 'true'
 // 'false'
 // 'null'
-SyntaxExpression* parse_primary(Token** cursor) {
+SyntaxExpression* parse_expression_primary(Token** cursor) {
   if (optional(cursor, "(")) {
     SyntaxExpression* expression = parse_expression(cursor);
     expect(cursor, ")");
@@ -142,7 +142,7 @@ SyntaxExpression* parse_primary(Token** cursor) {
   }
 
   if (optional(cursor, "@")) {
-    return parse_builtin(cursor);
+    return parse_expression_builtin(cursor);
   }
 
   if ((*cursor)->kind == TOKEN_IDENTIFIER) {
@@ -193,8 +193,8 @@ SyntaxExpression* parse_primary(Token** cursor) {
 //   '[' expression ']'
 //   '.' '*'
 //   '!'
-SyntaxExpression* parse_postfix(Token** cursor) {
-  SyntaxExpression* expression = parse_primary(cursor);
+SyntaxExpression* parse_expression_postfix(Token** cursor) {
+  SyntaxExpression* expression = parse_expression_primary(cursor);
 
   while (true) {
     bool generic = peek(cursor, ".") && !strcmp((*cursor)[1].text, "<");
@@ -256,26 +256,26 @@ SyntaxExpression* parse_postfix(Token** cursor) {
 // '-' unary
 // '&' unary
 // postfix
-SyntaxExpression* parse_unary(Token** cursor) {
+SyntaxExpression* parse_expression_unary(Token** cursor) {
   if (optional(cursor, "-")) {
     SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_NEGATE;
-    expression->operand = parse_unary(cursor);
+    expression->operand = parse_expression_unary(cursor);
     return expression;
   }
 
   if (optional(cursor, "&")) {
     SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_ADDRESS;
-    expression->operand = parse_unary(cursor);
+    expression->operand = parse_expression_unary(cursor);
     return expression;
   }
 
-  return parse_postfix(cursor);
+  return parse_expression_postfix(cursor);
 }
 
 // unary (operator binary)*
-SyntaxExpression* parse_binary(Token** cursor, int minimum) {
+SyntaxExpression* parse_expression_binary(Token** cursor, int minimum) {
   static const struct {
     char* text;
     int precedence;
@@ -293,7 +293,7 @@ SyntaxExpression* parse_binary(Token** cursor, int minimum) {
     { ">=", 1, SYNTAX_EXPRESSION_GREATER_EQUAL },
   };
 
-  SyntaxExpression* expression = parse_unary(cursor);
+  SyntaxExpression* expression = parse_expression_unary(cursor);
   while (true) {
     size_t i = 0;
     while (i < countof(operators) && (operators[i].precedence < minimum || !peek(cursor, operators[i].text)))
@@ -304,27 +304,47 @@ SyntaxExpression* parse_binary(Token** cursor, int minimum) {
     SyntaxExpression* binary = calloc(1, sizeof(SyntaxExpression));
     binary->kind = operators[i].kind;
     binary->left = expression;
-    binary->right = parse_binary(cursor, operators[i].precedence + 1);
+    binary->right = parse_expression_binary(cursor, operators[i].precedence + 1);
     expression = binary;
   }
 }
 
 // binary
 SyntaxExpression* parse_expression(Token** cursor) {
-  return parse_binary(cursor, 1);
+  return parse_expression_binary(cursor, 1);
 }
 
+SyntaxStatement* parse_statement(Token** cursor);
+
 // '{' statement* '}'
+SyntaxStatement* parse_statement_block(Token** cursor) {
+  SyntaxStatement* block = calloc(1, sizeof(SyntaxStatement));
+  block->kind = SYNTAX_STATEMENT_BLOCK;
+  expect(cursor, "{");
+  while (!optional(cursor, "}"))
+    append(&block->statements, parse_statement(cursor));
+  return block;
+}
+
+// block
+// 'if' '(' expression ')' block ('else' (block | if))?
 // 'var' identifier ':' type '=' expression ';'
 // 'return' expression? ';'
 // expression ('=' expression)? ';'
 SyntaxStatement* parse_statement(Token** cursor) {
+  if (peek(cursor, "{"))
+    return parse_statement_block(cursor);
+
   SyntaxStatement* statement = calloc(1, sizeof(SyntaxStatement));
 
-  if (optional(cursor, "{")) {
-    statement->kind = SYNTAX_STATEMENT_BLOCK;
-    while (!optional(cursor, "}"))
-      append(&statement->statements, parse_statement(cursor));
+  if (optional(cursor, "if")) {
+    statement->kind = SYNTAX_STATEMENT_IF;
+    expect(cursor, "(");
+    statement->expression = parse_expression(cursor);
+    expect(cursor, ")");
+    statement->then = parse_statement_block(cursor);
+    if (optional(cursor, "else"))
+      statement->otherwise = peek(cursor, "if") ? parse_statement(cursor) : parse_statement_block(cursor);
     return statement;
   }
 

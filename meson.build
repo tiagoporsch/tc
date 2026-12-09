@@ -25,6 +25,7 @@ foreach name : [
   'functions',
   'generics',
   'hello',
+  'if',
   'indexing',
   'integers',
   'optionals',

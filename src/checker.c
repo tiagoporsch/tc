@@ -244,6 +244,8 @@ static bool terminates(Statement* statement) {
     return false;
   case STATEMENT_RETURN:
     return true;
+  case STATEMENT_IF:
+    return statement->otherwise != nullptr && terminates(statement->then) && terminates(statement->otherwise);
   case STATEMENT_VARIABLE:
   case STATEMENT_ASSIGNMENT:
   case STATEMENT_EXPRESSION:
@@ -583,6 +585,15 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
   case SYNTAX_STATEMENT_EXPRESSION:
     statement->kind = STATEMENT_EXPRESSION;
     statement->expression = check_expression(scope, syntax->expression);
+    return statement;
+  case SYNTAX_STATEMENT_IF:
+    statement->kind = STATEMENT_IF;
+    statement->expression = check_expression(scope, syntax->expression);
+    if (statement->expression->type->kind != TYPE_BOOL)
+      error("'if' needs a bool condition, but got %s", type_name(statement->expression->type));
+    statement->then = check_statement(scope, syntax->then);
+    if (syntax->otherwise != nullptr)
+      statement->otherwise = check_statement(scope, syntax->otherwise);
     return statement;
   }
   unreachable();

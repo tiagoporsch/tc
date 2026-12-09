@@ -7,7 +7,7 @@
 #include <stdarg.h>
 
 static FILE* assembly_output;
-static size_t string_count;
+static size_t label_count;
 
 __attribute__((format(printf, 1, 2)))
 static void emit(char* format, ...) {
@@ -99,7 +99,7 @@ static void generate_expression(Expression* expression) {
     emit("  push %%rax");
     return;
   case EXPRESSION_STRING: {
-    size_t id = string_count++;
+    size_t id = label_count++;
     emit("  .pushsection .rodata");
     emit(".L.string.%zu:", id);
     for (size_t i = 0; i < expression->length; i++)
@@ -268,6 +268,20 @@ static void generate_statement(Function* function, Statement* statement) {
     if (statement->expression->type->size > 0)
       emit("  add $%" PRId64 ", %%rsp", align(statement->expression->type->size, 8));
     return;
+  case STATEMENT_IF: {
+    size_t id = label_count++;
+    generate_expression(statement->expression);
+    emit("  pop %%rax");
+    emit("  test %%rax, %%rax");
+    emit("  jz .L.else.%zu", id);
+    generate_statement(function, statement->then);
+    emit("  jmp .L.end.%zu", id);
+    emit(".L.else.%zu:", id);
+    if (statement->otherwise != nullptr)
+      generate_statement(function, statement->otherwise);
+    emit(".L.end.%zu:", id);
+    return;
+  }
   }
 }
 
