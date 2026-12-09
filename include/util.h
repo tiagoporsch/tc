@@ -7,6 +7,8 @@
 #include <stdlib.h>
 #include <stdnoreturn.h>
 
+#define min(a, b) ((a) < (b) ? (a) : (b))
+
 #define countof(array) (sizeof(array) / sizeof(*array))
 
 #define append(array, item) do { \
