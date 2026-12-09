@@ -95,7 +95,7 @@ static void generate_expression(Expression* expression) {
     }
     return;
   case EXPRESSION_INTEGER:
-    emit("  movabsq $%" PRIu64 ", %%rax", expression->integer);
+    emit("  movabsq $%" PRId64 ", %%rax", expression->integer);
     emit("  push %%rax");
     return;
   case EXPRESSION_STRING: {

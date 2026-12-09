@@ -82,8 +82,37 @@ fn main(): bool {
 // exit: 1
 fn main(): bool {
   var x: u8 = 200;
-  var y: i16 = @as(i16, -1);
+  var y: i16 = -1;
   return y < x;
+}
+
+// case: comparisons widen arithmetic operands
+// exit: 1
+fn main(): bool {
+  var a: u8 = 100;
+  var y: i16 = 299;
+  return a + 200 > y; // 300 in i16, not 44
+}
+
+// case: comparison operands must have a common type
+// error: comparison needs compatible integer operands, but got i8 and u8
+fn main(): bool {
+  var x: i8 = -1;
+  var y: u8 = 255;
+  return x < y;
+}
+
+// case: compared constants must fit the other operand's type
+// error: comparison needs compatible integer operands, but got u8 and i64
+fn main(): bool {
+  var x: u8 = 0;
+  return x == 256;
+}
+
+// case: compared constants take the other operand's type
+// exit: 1
+fn main(): bool {
+  return @len("abc") == 3;
 }
 
 // case: comparisons bind looser than arithmetic

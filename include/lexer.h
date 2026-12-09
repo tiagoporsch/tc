@@ -19,7 +19,7 @@ struct Token {
   TokenKind kind;
   char* text;
 
-  uint64_t integer; // INTEGER
+  int64_t integer; // INTEGER
   char* string; // STRING
   size_t length; // STRING
 };

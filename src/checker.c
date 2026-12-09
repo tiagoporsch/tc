@@ -1,6 +1,8 @@
 #include "checker.h"
 
+#include <stdckdint.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -124,10 +126,55 @@ static bool type_equals(Type* a, Type* b) {
 }
 
 // Return true if an expression is addressable, false otherwise.
-static bool addressable(Expression* expression) {
+static bool is_addressable(Expression* expression) {
   return expression->kind == EXPRESSION_VARIABLE
     || expression->kind == EXPRESSION_DEREFERENCE
     || expression->kind == EXPRESSION_INDEX;
+}
+
+// Return true if an expression is an integer constant, false otherwise.
+static bool is_constant(Expression* expression) {
+  return expression->kind == EXPRESSION_INTEGER && expression->type->kind == TYPE_INTEGER;
+}
+
+// Return true if `value` is within the range of the integer type `type`, false otherwise.
+static bool fits(int64_t value, Type* type) {
+  if (type->size == 8)
+    return type->is_signed || value >= 0;
+  int64_t limit = INT64_C(1) << (type->size * 8 - type->is_signed);
+  return (type->is_signed ? -limit : 0) <= value && value < limit;
+}
+
+// Replace an arithmetic expression of constants with its constant result.
+static void fold(Expression* expression) {
+  int64_t result;
+  bool overflow;
+  switch (expression->kind) {
+  case EXPRESSION_NEGATE:
+    overflow = ckd_sub(&result, 0, expression->operand->integer);
+    break;
+  case EXPRESSION_ADD:
+    overflow = ckd_add(&result, expression->left->integer, expression->right->integer);
+    break;
+  case EXPRESSION_SUBTRACT:
+    overflow = ckd_sub(&result, expression->left->integer, expression->right->integer);
+    break;
+  case EXPRESSION_MULTIPLY:
+    overflow = ckd_mul(&result, expression->left->integer, expression->right->integer);
+    break;
+  case EXPRESSION_DIVIDE:
+    if (expression->right->integer == 0)
+      error("division by zero");
+    overflow = expression->left->integer == INT64_MIN && expression->right->integer == -1;
+    result = overflow ? 0 : expression->left->integer / expression->right->integer;
+    break;
+  default:
+    unreachable();
+  }
+  if (overflow)
+    error("constant expression overflows i64");
+  expression->kind = EXPRESSION_INTEGER;
+  expression->integer = result;
 }
 
 // Coerce `expression` to type `target`, if it's not already.
@@ -140,14 +187,26 @@ static bool coerce(Expression** expression, Type* target) {
     return true;
 
   if (target->kind == TYPE_INTEGER && type->kind == TYPE_INTEGER) {
-    if ((*expression)->kind == EXPRESSION_INTEGER) {
-      size_t bits = target->size * 8 - target->is_signed;
-      if (bits >= 64 || (*expression)->integer >> bits == 0) {
+    if (is_constant(*expression)) {
+      if (fits((*expression)->integer, target)) {
         (*expression)->type = target;
         return true;
       }
-    } else {
-      if (target->size > type->size && (target->is_signed || !type->is_signed)) {
+    } else if (target->size > type->size && (target->is_signed || !type->is_signed)) {
+      switch ((*expression)->kind) {
+      case EXPRESSION_NEGATE:
+        coerce(&(*expression)->operand, target);
+        (*expression)->type = target;
+        return true;
+      case EXPRESSION_ADD:
+      case EXPRESSION_SUBTRACT:
+      case EXPRESSION_MULTIPLY:
+      case EXPRESSION_DIVIDE:
+        coerce(&(*expression)->left, target);
+        coerce(&(*expression)->right, target);
+        (*expression)->type = target;
+        return true;
+      default:
         Expression* conversion = calloc(1, sizeof(Expression));
         conversion->kind = EXPRESSION_CONVERT;
         conversion->type = target;
@@ -230,8 +289,14 @@ static void check_expression_binary(Scope* scope, Expression* expression) {
       type_name(expression->left->type), type_name(expression->right->type)
     );
   }
-  if (expression->left->kind == EXPRESSION_INTEGER)
+  if (is_constant(expression->left))
     coerce(&expression->left, expression->right->type);
+  if (is_constant(expression->right))
+    coerce(&expression->right, expression->left->type);
+}
+
+static void check_expression_arithmetic(Scope* scope, Expression* expression) {
+  check_expression_binary(scope, expression);
   if (!coerce(&expression->right, expression->left->type))
     coerce(&expression->left, expression->right->type);
   if (!type_equals(expression->left->type, expression->right->type)) {
@@ -240,6 +305,21 @@ static void check_expression_binary(Scope* scope, Expression* expression) {
     );
   }
   expression->type = expression->left->type;
+  if (is_constant(expression->left) && is_constant(expression->right))
+    fold(expression);
+}
+
+static void check_expression_comparison(Scope* scope, Expression* expression) {
+  check_expression_binary(scope, expression);
+  if (!is_constant(expression->left) && !is_constant(expression->right))
+    if (!coerce(&expression->right, expression->left->type))
+      coerce(&expression->left, expression->right->type);
+  if (!type_equals(expression->left->type, expression->right->type)) {
+    error("comparison needs compatible integer operands, but got %s and %s",
+      type_name(expression->left->type), type_name(expression->right->type)
+    );
+  }
+  expression->type = symbol_lookup(scope, "bool")->type;
 }
 
 static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxTypeList type_arguments);
@@ -296,7 +376,7 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
   case SYNTAX_EXPRESSION_SIZE:
     expression->kind = EXPRESSION_INTEGER;
     expression->integer = check_type(scope, syntax->type)->size;
-    expression->type = symbol_lookup(scope, "u64")->type;
+    expression->type = symbol_lookup(scope, "i64")->type;
     return expression;
   case SYNTAX_EXPRESSION_SLICE: {
     expression->kind = EXPRESSION_SLICE;
@@ -387,61 +467,57 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     if (expression->operand->type->kind != TYPE_INTEGER)
       error("'-' needs an integer operand, but got %s", type_name(expression->operand->type));
     expression->type = expression->operand->type;
+    if (is_constant(expression->operand))
+      fold(expression);
     return expression;
   case SYNTAX_EXPRESSION_ADDRESS:
     expression->kind = EXPRESSION_ADDRESS;
     expression->operand = check_expression(scope, syntax->operand);
-    if (!addressable(expression->operand))
+    if (!is_addressable(expression->operand))
       error("can't take the address of this expression");
     expression->type = type_new(TYPE_POINTER, 8, false, expression->operand->type);
     return expression;
 
   case SYNTAX_EXPRESSION_ADD:
     expression->kind = EXPRESSION_ADD;
-    check_expression_binary(scope, expression);
+    check_expression_arithmetic(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_SUBTRACT:
     expression->kind = EXPRESSION_SUBTRACT;
-    check_expression_binary(scope, expression);
+    check_expression_arithmetic(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_MULTIPLY:
     expression->kind = EXPRESSION_MULTIPLY;
-    check_expression_binary(scope, expression);
+    check_expression_arithmetic(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_DIVIDE:
     expression->kind = EXPRESSION_DIVIDE;
-    check_expression_binary(scope, expression);
+    check_expression_arithmetic(scope, expression);
     return expression;
 
   case SYNTAX_EXPRESSION_EQUAL:
     expression->kind = EXPRESSION_EQUAL;
-    check_expression_binary(scope, expression);
-    expression->type = symbol_lookup(scope, "bool")->type;
+    check_expression_comparison(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_NOT_EQUAL:
     expression->kind = EXPRESSION_NOT_EQUAL;
-    check_expression_binary(scope, expression);
-    expression->type = symbol_lookup(scope, "bool")->type;
+    check_expression_comparison(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_LESS:
     expression->kind = EXPRESSION_LESS;
-    check_expression_binary(scope, expression);
-    expression->type = symbol_lookup(scope, "bool")->type;
+    check_expression_comparison(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_LESS_EQUAL:
     expression->kind = EXPRESSION_LESS_EQUAL;
-    check_expression_binary(scope, expression);
-    expression->type = symbol_lookup(scope, "bool")->type;
+    check_expression_comparison(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_GREATER:
     expression->kind = EXPRESSION_GREATER;
-    check_expression_binary(scope, expression);
-    expression->type = symbol_lookup(scope, "bool")->type;
+    check_expression_comparison(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_GREATER_EQUAL:
     expression->kind = EXPRESSION_GREATER_EQUAL;
-    check_expression_binary(scope, expression);
-    expression->type = symbol_lookup(scope, "bool")->type;
+    check_expression_comparison(scope, expression);
     return expression;
   }
   unreachable();
@@ -478,7 +554,7 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
   case SYNTAX_STATEMENT_ASSIGNMENT:
     statement->kind = STATEMENT_ASSIGNMENT;
     statement->target = check_expression(scope, syntax->target);
-    if (!addressable(statement->target))
+    if (!is_addressable(statement->target))
       error("can't assign to this expression");
     statement->expression = check_expression(scope, syntax->expression);
     if (!coerce(&statement->expression, statement->target->type)) {

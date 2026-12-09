@@ -76,7 +76,7 @@ struct Expression {
   ExpressionKind kind;
   SyntaxExpression* syntax; // ?
   Type* type;
-  uint64_t integer; // INTEGER
+  int64_t integer; // INTEGER
   char* string; // STRING
   size_t length; // STRING
   Variable* variable; // VARIABLE

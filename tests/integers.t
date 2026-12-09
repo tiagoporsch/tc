@@ -135,3 +135,88 @@ fn main(): i64 {
   var b: i8 = a;
   return 0;
 }
+
+// case: negative literals
+// exit: 0
+fn main(): i64 {
+  var a: i16 = -1;
+  var b: i8 = -128;
+  var c: ?i8 = -1;
+  return @as(i64, a) + @as(i64, b) + @as(i64, c!) + 130;
+}
+
+// case: constant expressions are folded
+// exit: 3
+fn main(): i64 {
+  var x: u8 = 1 + 2;
+  return @as(i64, x);
+}
+
+// case: folding respects precedence and negation
+// exit: 9
+fn main(): i64 {
+  return -(1 + 2) * 3 + 18;
+}
+
+// case: negative constants don't fit unsigned types
+// error: variable 'x' is u8, but its initializer is i64
+fn main(): i64 {
+  var x: u8 = -1;
+  return 0;
+}
+
+// case: integer literals must fit i64
+// error: integer literal is too large
+fn main(): i64 {
+  return 9223372036854775808;
+}
+
+// case: constant expressions must fit i64
+// error: constant expression overflows i64
+fn main(): i64 {
+  return 9223372036854775807 + 1;
+}
+
+// case: constant division by zero
+// error: division by zero
+fn main(): i64 {
+  return 1 / 0;
+}
+
+// case: widening arithmetic widens its operands
+// exit: 100
+fn main(): i64 {
+  var a: u8 = 100;
+  var b: i64 = a + 200; // 300, not 44
+  return b / 3;
+}
+
+// case: widening a negation widens its operand
+// exit: 50
+fn main(): i64 {
+  var a: u8 = 200;
+  var b: i64 = -a; // -200, not 56
+  return b / -4;
+}
+
+// case: constants that don't fit widen the other operand
+// exit: 44
+fn main(): i64 {
+  var x: u8 = 100;
+  return x + 300 - 356; // 400 - 356, in i64
+}
+
+// case: arithmetic in a narrow destination still wraps
+// exit: 0
+fn main(): i64 {
+  var x: u8 = 255;
+  x = x + 1;
+  return @as(i64, x);
+}
+
+// case: constants take the type of unsigned operands
+// exit: 99
+fn main(): i64 {
+  var s: []u8 = "abc";
+  return @as(i64, s[@len(s) - 1]);
+}

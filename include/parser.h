@@ -77,7 +77,7 @@ typedef enum {
 } SyntaxExpressionKind;
 struct SyntaxExpression {
   SyntaxExpressionKind kind;
-  uint64_t integer; // BOOLEAN, INTEGER
+  int64_t integer; // BOOLEAN, INTEGER
   char* string; // STRING
   size_t length; // STRING
   char* name; // IDENTIFIER

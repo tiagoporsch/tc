@@ -1,6 +1,7 @@
 #include "lexer.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,9 +91,12 @@ TokenList tokenize(const char* path) {
       append(&tokens, token_new(TOKEN_PUNCTUATION, start, cursor));
     } else if (isdigit(*cursor)) {
       char* start = cursor;
-      uint64_t value = strtoull(cursor, &cursor, 10);
+      errno = 0;
+      int64_t value = strtoll(cursor, &cursor, 10);
       if (cursor == start)
         error("invalid integer constant");
+      if (errno == ERANGE)
+        error("integer literal is too large");
 
       Token token = token_new(TOKEN_INTEGER, start, cursor);
       token.integer = value;
