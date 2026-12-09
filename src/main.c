@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
   }
 
   // Tokenize, parse, and check
-  CheckedProgram* program = check(parse(tokenize(input_path)));
+  Program* program = check(parse(tokenize(input_path)));
 
   // Generate
   char assembly_path[] = "tc-XXXXXX";

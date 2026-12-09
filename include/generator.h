@@ -4,4 +4,4 @@
 
 #include "checker.h"
 
-void generate(CheckedProgram* program, FILE* output);
+void generate(Program* program, FILE* output);

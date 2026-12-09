@@ -4,9 +4,18 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <stdnoreturn.h>
 
 #define countof(array) (sizeof(array) / sizeof(*array))
+
+#define append(array, item) do { \
+  if ((array)->count == (array)->capacity) { \
+    (array)->capacity = (array)->capacity ? (array)->capacity * 2 : 4; \
+    (array)->items = realloc((array)->items, (array)->capacity * sizeof(*(array)->items)); \
+  } \
+  (array)->items[(array)->count++] = (item); \
+} while (0)
 
 __attribute__((format(printf, 1, 2)))
 noreturn void error(const char* format, ...);

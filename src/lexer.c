@@ -7,15 +7,13 @@
 
 #include "util.h"
 
-static Token* new_token(TokenKind kind, char* start, char* end) {
-  Token* token = calloc(1, sizeof(Token));
-  token->kind = kind;
-  token->text = calloc(end - start + 1, 1);
-  memcpy(token->text, start, end - start);
+static Token token_new(TokenKind kind, char* start, char* end) {
+  Token token = { .kind = kind, .text = calloc(end - start + 1, 1) };
+  memcpy(token.text, start, end - start);
   return token;
 }
 
-Token* tokenize(const char* path) {
+TokenList tokenize(const char* path) {
   FILE* file = fopen(path, "r");
   if (file == nullptr)
     error("could not open file '%s'", path);
@@ -27,7 +25,7 @@ Token* tokenize(const char* path) {
   fclose(file);
   contents[length] = '\0';
 
-  Token head = {}, *tail = &head;
+  TokenList tokens = {};
   char* cursor = contents;
   while (*cursor != '\0') {
     if (isspace(*cursor)) {
@@ -51,7 +49,7 @@ Token* tokenize(const char* path) {
         }
       }
 
-      tail = tail->next = new_token(kind, start, cursor);
+      append(&tokens, token_new(kind, start, cursor));
     } else if (*cursor == '"') {
       char* start = cursor++;
       char* string = malloc(strlen(cursor) + 1);
@@ -75,51 +73,49 @@ Token* tokenize(const char* path) {
       }
       cursor++;
 
-      tail = tail->next = new_token(TOKEN_STRING, start, cursor);
-      tail->string = string;
-      tail->length = length;
+      Token token = token_new(TOKEN_STRING, start, cursor);
+      token.string = string;
+      token.length = length;
+      append(&tokens, token);
     } else if (ispunct(*cursor)) {
       char* start = cursor;
       cursor++;
-      tail = tail->next = new_token(TOKEN_PUNCTUATION, start, cursor);
+      append(&tokens, token_new(TOKEN_PUNCTUATION, start, cursor));
     } else if (isdigit(*cursor)) {
       char* start = cursor;
       uint64_t value = strtoull(cursor, &cursor, 10);
       if (cursor == start)
         error("invalid integer constant");
 
-      tail = tail->next = new_token(TOKEN_INTEGER, start, cursor);
-      tail->integer = value;
+      Token token = token_new(TOKEN_INTEGER, start, cursor);
+      token.integer = value;
+      append(&tokens, token);
     } else {
       error("invalid token");
     }
   }
-  tail->next = new_token(TOKEN_EOF, cursor, cursor);
+  append(&tokens, token_new(TOKEN_EOF, cursor, cursor));
 
-  Token* token = &head;
-  while (token->next->kind != TOKEN_EOF) {
-    if (strcmp(token->next->text, "import") != 0) {
-      token = token->next;
+  for (size_t i = 0; tokens.items[i].kind != TOKEN_EOF;) {
+    Token* token = &tokens.items[i];
+    if (strcmp(token[0].text, "import") != 0) {
+      i++;
       continue;
     }
-    if (token->next->next->kind != TOKEN_STRING) {
+
+    if (token[1].kind != TOKEN_STRING)
       error("expected a string");
-    }
-    for (size_t i = 0; i < token->next->next->length; i++) {
-      if (token->next->next->string[i] == '\0') {
-        error("zero byte in import string");
-      }
-    }
-    token->next->next->string[token->next->next->length] = '\0';
-    if (strcmp(token->next->next->next->text, ";") != 0) {
+    token[1].string[token[1].length] = '\0';
+
+    if (strcmp(token[2].text, ";") != 0)
       error("expected a ';'");
-    }
-    tail->next = tokenize(token->next->next->string);
-    while (tail->next->kind != TOKEN_EOF) {
-      tail = tail->next;
-    }
-    token->next = token->next->next->next->next;
+
+    TokenList imported = tokenize(token[1].string);
+    memmove(token, token + 3, (tokens.count - i - 3) * sizeof(Token));
+    tokens.count -= 4;
+    for (size_t j = 0; j < imported.count; j++)
+      append(&tokens, imported.items[j]);
   }
 
-  return head.next;
+  return tokens;
 }

@@ -7,7 +7,7 @@
 #include <stdarg.h>
 
 static FILE* assembly_output;
-static CheckedFunction* current_function;
+static Function* current_function;
 static size_t string_count;
 
 __attribute__((format(printf, 1, 2)))
@@ -20,7 +20,7 @@ static void emit(char* format, ...) {
 }
 
 // Extends the integer in %rax so that it fills 8 bytes, wrapping it to the given type.
-static void truncate(CheckedType* type) {
+static void truncate(Type* type) {
   switch (type->size) {
   case 1:
     emit(type->is_signed ? "  movsbq %%al, %%rax" : "  movzbl %%al, %%eax");
@@ -38,14 +38,14 @@ static void truncate(CheckedType* type) {
 }
 
 // Replaces the address on top of the stack with the value of the given type it points to.
-static void load(CheckedType* type) {
+static void load(Type* type) {
   emit("  pop %%rax");
   size_t words = type->size / 8;
   size_t tail = type->size % 8;
   if (tail > 0) {
     int64_t offset = words * 8;
-    CheckedType* tail_type = type;
-    while (tail_type->kind == CHECKED_TYPE_OPTIONAL) {
+    Type* tail_type = type;
+    while (tail_type->kind == TYPE_OPTIONAL) {
       tail_type = tail_type->base;
     }
     bool is_signed = tail_type->is_signed;
@@ -70,7 +70,7 @@ static void load(CheckedType* type) {
 }
 
 // Pops a value of the given type, then the address beneath it, and stores the value there.
-static void store(CheckedType* type) {
+static void store(Type* type) {
   emit("  mov %" PRId64 "(%%rsp), %%rdi", align(type->size, 8));
   size_t words = type->size / 8;
   size_t tail = type->size % 8;
@@ -98,18 +98,18 @@ static void store(CheckedType* type) {
   emit("  add $8, %%rsp");
 }
 
-static void generate_expression(CheckedExpression* expression);
+static void generate_expression(Expression* expression);
 
-static void generate_address(CheckedExpression* expression) {
+static void generate_address(Expression* expression) {
   switch (expression->kind) {
-  case CHECKED_EXPRESSION_VARIABLE:
+  case EXPRESSION_VARIABLE:
     emit("  lea %" PRId64 "(%%rbp), %%rax", expression->variable->offset);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_DEREFERENCE:
+  case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
     return;
-  case CHECKED_EXPRESSION_INDEX:
+  case EXPRESSION_INDEX:
     generate_expression(expression->operand);
     generate_expression(expression->index);
     emit("  pop %%rax");
@@ -119,39 +119,39 @@ static void generate_address(CheckedExpression* expression) {
     emit("  add %%rdi, %%rax");
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_NULL:
-  case CHECKED_EXPRESSION_INTEGER:
-  case CHECKED_EXPRESSION_STRING:
-  case CHECKED_EXPRESSION_CONVERT:
-  case CHECKED_EXPRESSION_WRAP:
-  case CHECKED_EXPRESSION_LENGTH:
-  case CHECKED_EXPRESSION_SYSCALL:
-  case CHECKED_EXPRESSION_SLICE:
-  case CHECKED_EXPRESSION_UNWRAP:
-  case CHECKED_EXPRESSION_CALL:
-  case CHECKED_EXPRESSION_NEGATE:
-  case CHECKED_EXPRESSION_ADDRESS:
-  case CHECKED_EXPRESSION_ADD:
-  case CHECKED_EXPRESSION_SUBTRACT:
-  case CHECKED_EXPRESSION_MULTIPLY:
-  case CHECKED_EXPRESSION_DIVIDE:
+  case EXPRESSION_NULL:
+  case EXPRESSION_INTEGER:
+  case EXPRESSION_STRING:
+  case EXPRESSION_CONVERT:
+  case EXPRESSION_WRAP:
+  case EXPRESSION_LENGTH:
+  case EXPRESSION_SYSCALL:
+  case EXPRESSION_SLICE:
+  case EXPRESSION_UNWRAP:
+  case EXPRESSION_CALL:
+  case EXPRESSION_NEGATE:
+  case EXPRESSION_ADDRESS:
+  case EXPRESSION_ADD:
+  case EXPRESSION_SUBTRACT:
+  case EXPRESSION_MULTIPLY:
+  case EXPRESSION_DIVIDE:
     break;
   }
   unreachable();
 }
 
-static void generate_expression(CheckedExpression* expression) {
+static void generate_expression(Expression* expression) {
   switch (expression->kind) {
-  case CHECKED_EXPRESSION_NULL:
+  case EXPRESSION_NULL:
     for (int64_t offset = 0; offset < align(expression->type->size, 8); offset += 8) {
       emit("  push $0");
     }
     return;
-  case CHECKED_EXPRESSION_INTEGER:
+  case EXPRESSION_INTEGER:
     emit("  movabsq $%" PRIu64 ", %%rax", expression->integer);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_STRING: {
+  case EXPRESSION_STRING: {
     size_t id = string_count++;
     emit("  .pushsection .rodata");
     emit(".L.string.%zu:", id);
@@ -165,33 +165,32 @@ static void generate_expression(CheckedExpression* expression) {
     emit("  push %%rax");
     return;
   }
-  case CHECKED_EXPRESSION_VARIABLE:
+  case EXPRESSION_VARIABLE:
     generate_address(expression);
     load(expression->type);
     return;
 
-  case CHECKED_EXPRESSION_CONVERT:
+  case EXPRESSION_CONVERT:
     generate_expression(expression->operand);
     emit("  pop %%rax");
     truncate(expression->type);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_WRAP:
+  case EXPRESSION_WRAP:
     // Push the tag on top of the value.
     generate_expression(expression->operand);
     emit("  push $1");
     return;
-  case CHECKED_EXPRESSION_LENGTH:
+  case EXPRESSION_LENGTH:
     // Drop the slice's pointer, leaving just its length.
     generate_expression(expression->operand);
     emit("  add $8, %%rsp");
     return;
-  case CHECKED_EXPRESSION_SYSCALL: {
+  case EXPRESSION_SYSCALL: {
     static const char* registers[] = { "%rax", "%rdi", "%rsi", "%rdx", "%r10", "%r8", "%r9" };
-    size_t argument_count = 0;
-    for (CheckedExpression* a = expression->arguments; a != nullptr; a = a->next) {
-      generate_expression(a);
-      argument_count++;
+    size_t argument_count = expression->arguments.count;
+    for (size_t i = 0; i < argument_count; i++) {
+      generate_expression(expression->arguments.items[i]);
     }
     while (argument_count > 0) {
       emit("  pop %s", registers[--argument_count]);
@@ -200,13 +199,13 @@ static void generate_expression(CheckedExpression* expression) {
     emit("  push %%rax");
     return;
   }
-  case CHECKED_EXPRESSION_SLICE:
+  case EXPRESSION_SLICE:
     // Same layout as a string literal: the length, with the address on top.
-    generate_expression(expression->arguments->next);
-    generate_expression(expression->arguments);
+    generate_expression(expression->arguments.items[1]);
+    generate_expression(expression->arguments.items[0]);
     return;
 
-  case CHECKED_EXPRESSION_UNWRAP:
+  case EXPRESSION_UNWRAP:
     // Pop the tag, leaving the value. Unwrapping null crashes.
     generate_expression(expression->operand);
     emit("  pop %%rax");
@@ -215,23 +214,24 @@ static void generate_expression(CheckedExpression* expression) {
     emit("  ud2");
     emit("1:");
     return;
-  case CHECKED_EXPRESSION_DEREFERENCE:
+  case EXPRESSION_DEREFERENCE:
     generate_expression(expression->operand);
     load(expression->type);
     return;
-  case CHECKED_EXPRESSION_INDEX:
+  case EXPRESSION_INDEX:
     generate_address(expression);
     load(expression->type);
     return;
-  case CHECKED_EXPRESSION_CALL: {
+  case EXPRESSION_CALL: {
     // Reserve the return value's slot.
     if (expression->type->size > 0) {
       emit("  sub $%" PRId64 ", %%rsp", align(expression->type->size, 8));
     }
     int64_t arguments_size = 0;
-    for (CheckedExpression* a = expression->arguments; a != nullptr; a = a->next) {
-      generate_expression(a);
-      arguments_size += align(a->type->size, 8);
+    for (size_t i = 0; i < expression->arguments.count; i++) {
+      Expression* argument = expression->arguments.items[i];
+      generate_expression(argument);
+      arguments_size += align(argument->type->size, 8);
     }
     emit("  call %s", expression->function->name);
     if (arguments_size > 0) {
@@ -240,18 +240,18 @@ static void generate_expression(CheckedExpression* expression) {
     return;
   }
 
-  case CHECKED_EXPRESSION_NEGATE:
+  case EXPRESSION_NEGATE:
     generate_expression(expression->operand);
     emit("  pop %%rax");
     emit("  neg %%rax");
     truncate(expression->type);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_ADDRESS:
+  case EXPRESSION_ADDRESS:
     generate_address(expression->operand);
     return;
 
-  case CHECKED_EXPRESSION_ADD:
+  case EXPRESSION_ADD:
     generate_expression(expression->left);
     generate_expression(expression->right);
     emit("  pop %%rdi");
@@ -260,7 +260,7 @@ static void generate_expression(CheckedExpression* expression) {
     truncate(expression->type);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_SUBTRACT:
+  case EXPRESSION_SUBTRACT:
     generate_expression(expression->left);
     generate_expression(expression->right);
     emit("  pop %%rdi");
@@ -269,7 +269,7 @@ static void generate_expression(CheckedExpression* expression) {
     truncate(expression->type);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_MULTIPLY:
+  case EXPRESSION_MULTIPLY:
     generate_expression(expression->left);
     generate_expression(expression->right);
     emit("  pop %%rdi");
@@ -278,7 +278,7 @@ static void generate_expression(CheckedExpression* expression) {
     truncate(expression->type);
     emit("  push %%rax");
     return;
-  case CHECKED_EXPRESSION_DIVIDE:
+  case EXPRESSION_DIVIDE:
     generate_expression(expression->left);
     generate_expression(expression->right);
     emit("  pop %%rdi");
@@ -295,14 +295,14 @@ static void generate_expression(CheckedExpression* expression) {
   }
 }
 
-static void generate_statement(CheckedStatement* statement) {
+static void generate_statement(Statement* statement) {
   switch (statement->kind) {
-  case CHECKED_STATEMENT_BLOCK:
-    for (CheckedStatement* s = statement->statements; s != nullptr; s = s->next) {
-      generate_statement(s);
+  case STATEMENT_BLOCK:
+    for (size_t i = 0; i < statement->statements.count; i++) {
+      generate_statement(statement->statements.items[i]);
     }
     return;
-  case CHECKED_STATEMENT_RETURN:
+  case STATEMENT_RETURN:
     if (statement->expression != nullptr) {
       // Copy the whole slot, so the caller gets a properly extended stack value.
       generate_expression(statement->expression);
@@ -313,18 +313,18 @@ static void generate_statement(CheckedStatement* statement) {
     }
     emit("  jmp .L.return.%s", current_function->name);
     return;
-  case CHECKED_STATEMENT_VARIABLE:
+  case STATEMENT_VARIABLE:
     emit("  lea %" PRId64 "(%%rbp), %%rax", statement->variable->offset);
     emit("  push %%rax");
     generate_expression(statement->expression);
     store(statement->variable->type);
     return;
-  case CHECKED_STATEMENT_ASSIGNMENT:
+  case STATEMENT_ASSIGNMENT:
     generate_address(statement->target);
     generate_expression(statement->expression);
     store(statement->target->type);
     return;
-  case CHECKED_STATEMENT_EXPRESSION:
+  case STATEMENT_EXPRESSION:
     generate_expression(statement->expression);
     // Drop ignored expression values from the top of the stack.
     if (statement->expression->type->size > 0) {
@@ -334,7 +334,7 @@ static void generate_statement(CheckedStatement* statement) {
   }
 }
 
-static void generate_function(CheckedFunction* function) {
+static void generate_function(Function* function) {
   current_function = function;
 
   emit("  .text");
@@ -345,18 +345,20 @@ static void generate_function(CheckedFunction* function) {
   emit("  mov %%rsp, %%rbp");
 
   int64_t arguments_size = 0;
-  for (CheckedVariable* p = function->parameters; p != nullptr; p = p->next) {
-    arguments_size += align(p->type->size, 8);
+  for (size_t i = 0; i < function->parameters.count; i++) {
+    arguments_size += align(function->parameters.items[i]->type->size, 8);
   }
   function->return_offset = 16 + arguments_size;
-  for (CheckedVariable* p = function->parameters; p != nullptr; p = p->next) {
-    arguments_size -= align(p->type->size, 8);
-    p->offset = 16 + arguments_size;
+  for (size_t i = 0; i < function->parameters.count; i++) {
+    Variable* parameter = function->parameters.items[i];
+    arguments_size -= align(parameter->type->size, 8);
+    parameter->offset = 16 + arguments_size;
   }
   int64_t stack_size = 0;
-  for (CheckedVariable* v = function->locals; v != nullptr; v = v->next) {
-    stack_size += align(v->type->size, 8);
-    v->offset = -stack_size;
+  for (size_t i = 0; i < function->locals.count; i++) {
+    Variable* local = function->locals.items[i];
+    stack_size += align(local->type->size, 8);
+    local->offset = -stack_size;
   }
   if (stack_size > 0) {
     emit("  sub $%" PRId64 ", %%rsp", stack_size);
@@ -370,7 +372,7 @@ static void generate_function(CheckedFunction* function) {
   emit("  ret");
 }
 
-void generate(CheckedProgram* program, FILE* output) {
+void generate(Program* program, FILE* output) {
   assembly_output = output;
 
   emit("  .text");
@@ -382,7 +384,7 @@ void generate(CheckedProgram* program, FILE* output) {
   emit("  mov $60, %%eax");
   emit("  syscall");
 
-  for (CheckedFunction* f = program->functions; f != nullptr; f = f->next) {
-    generate_function(f);
+  for (size_t i = 0; i < program->functions.count; i++) {
+    generate_function(program->functions.items[i]);
   }
 }

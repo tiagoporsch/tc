@@ -10,6 +10,13 @@ typedef struct SyntaxStatement SyntaxStatement;
 typedef struct SyntaxFunction SyntaxFunction;
 typedef struct SyntaxProgram SyntaxProgram;
 
+typedef struct { SyntaxType** items; size_t count, capacity; } SyntaxTypeList;
+typedef struct { SyntaxVariable** items; size_t count, capacity; } SyntaxVariableList;
+typedef struct { SyntaxTypeParameter** items; size_t count, capacity; } SyntaxTypeParameterList;
+typedef struct { SyntaxExpression** items; size_t count, capacity; } SyntaxExpressionList;
+typedef struct { SyntaxStatement** items; size_t count, capacity; } SyntaxStatementList;
+typedef struct { SyntaxFunction** items; size_t count, capacity; } SyntaxFunctionList;
+
 typedef enum {
   SYNTAX_TYPE_NAME,
   SYNTAX_TYPE_POINTER,
@@ -17,21 +24,17 @@ typedef enum {
   SYNTAX_TYPE_OPTIONAL,
 } SyntaxTypeKind;
 struct SyntaxType {
-  SyntaxType* next;
   SyntaxTypeKind kind;
-
   char* name; // NAME
   SyntaxType* base; // POINTER, SLICE, OPTIONAL
 };
 
 struct SyntaxVariable {
-  SyntaxVariable* next;
   char* name;
   SyntaxType* type;
 };
 
 struct SyntaxTypeParameter {
-  SyntaxTypeParameter* next;
   char* name;
 };
 
@@ -61,17 +64,15 @@ typedef enum {
   SYNTAX_EXPRESSION_DIVIDE,
 } SyntaxExpressionKind;
 struct SyntaxExpression {
-  SyntaxExpression* next;
   SyntaxExpressionKind kind;
-
   uint64_t integer; // INTEGER
   char* string; // STRING
   size_t length; // STRING
   char* name; // IDENTIFIER
   SyntaxType* type; // CAST, SIZE, SLICE
   SyntaxExpression* callee; // CALL
-  SyntaxType* type_arguments; // CALL?
-  SyntaxExpression* arguments; // SYSCALL, CALL?, SLICE
+  SyntaxTypeList type_arguments; // CALL
+  SyntaxExpressionList arguments; // SYSCALL, CALL, SLICE
   SyntaxExpression* operand; // CAST, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
   SyntaxExpression* index; // INDEX
   SyntaxExpression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
@@ -86,25 +87,23 @@ typedef enum {
   SYNTAX_STATEMENT_EXPRESSION,
 } SyntaxStatementKind;
 struct SyntaxStatement {
-  SyntaxStatement* next;
   SyntaxStatementKind kind;
-  SyntaxStatement* statements; // BLOCK?
+  SyntaxStatementList statements; // BLOCK
   SyntaxVariable* variable; // VARIABLE
   SyntaxExpression* target; // ASSIGNMENT
   SyntaxExpression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION
 };
 
 struct SyntaxFunction {
-  SyntaxFunction* next;
   char* name;
-  SyntaxTypeParameter* type_parameters; // ?
-  SyntaxVariable* parameters; // ?
+  SyntaxTypeParameterList type_parameters;
+  SyntaxVariableList parameters;
   SyntaxType* type; // ?
   SyntaxStatement* body;
 };
 
 struct SyntaxProgram {
-  SyntaxFunction* functions;
+  SyntaxFunctionList functions;
 };
 
-SyntaxProgram* parse(Token* tokens);
+SyntaxProgram* parse(TokenList tokens);

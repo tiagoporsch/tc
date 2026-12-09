@@ -2,108 +2,108 @@
 
 #include "parser.h"
 
-typedef struct CheckedType CheckedType;
-typedef struct CheckedVariable CheckedVariable;
-typedef struct CheckedExpression CheckedExpression;
-typedef struct CheckedStatement CheckedStatement;
-typedef struct CheckedFunction CheckedFunction;
-typedef struct CheckedProgram CheckedProgram;
+typedef struct Type Type;
+typedef struct Variable Variable;
+typedef struct Expression Expression;
+typedef struct Statement Statement;
+typedef struct Function Function;
+typedef struct Program Program;
+
+typedef struct { Type** items; size_t count, capacity; } TypeList;
+typedef struct { Variable** items; size_t count, capacity; } VariableList;
+typedef struct { Expression** items; size_t count, capacity; } ExpressionList;
+typedef struct { Statement** items; size_t count, capacity; } StatementList;
+typedef struct { Function** items; size_t count, capacity; } FunctionList;
 
 typedef enum {
-  CHECKED_TYPE_VOID,
-  CHECKED_TYPE_INTEGER,
-  CHECKED_TYPE_POINTER,
-  CHECKED_TYPE_SLICE,
-  CHECKED_TYPE_OPTIONAL,
-} CheckedTypeKind;
-struct CheckedType {
-  CheckedTypeKind kind;
+  TYPE_VOID,
+  TYPE_INTEGER,
+  TYPE_POINTER,
+  TYPE_SLICE,
+  TYPE_OPTIONAL,
+} TypeKind;
+struct Type {
+  TypeKind kind;
   size_t size;
-
   bool is_signed; // INTEGER
-  CheckedType* base; // POINTER, SLICE, OPTIONAL
+  Type* base; // POINTER, SLICE, OPTIONAL
 };
 
-struct CheckedVariable {
-  CheckedVariable* next;
+struct Variable {
   SyntaxVariable* syntax;
-  CheckedType* type;
+  Type* type;
   int64_t offset; // Set by generator
 };
 
 typedef enum {
-  CHECKED_EXPRESSION_NULL,
-  CHECKED_EXPRESSION_INTEGER,
-  CHECKED_EXPRESSION_STRING,
-  CHECKED_EXPRESSION_VARIABLE,
+  EXPRESSION_NULL,
+  EXPRESSION_INTEGER,
+  EXPRESSION_STRING,
+  EXPRESSION_VARIABLE,
 
-  CHECKED_EXPRESSION_CONVERT,
-  CHECKED_EXPRESSION_WRAP,
-  CHECKED_EXPRESSION_LENGTH,
-  CHECKED_EXPRESSION_SYSCALL,
-  CHECKED_EXPRESSION_SLICE,
+  EXPRESSION_CONVERT,
+  EXPRESSION_WRAP,
+  EXPRESSION_LENGTH,
+  EXPRESSION_SYSCALL,
+  EXPRESSION_SLICE,
 
-  CHECKED_EXPRESSION_UNWRAP,
-  CHECKED_EXPRESSION_DEREFERENCE,
-  CHECKED_EXPRESSION_INDEX,
-  CHECKED_EXPRESSION_CALL,
+  EXPRESSION_UNWRAP,
+  EXPRESSION_DEREFERENCE,
+  EXPRESSION_INDEX,
+  EXPRESSION_CALL,
 
-  CHECKED_EXPRESSION_NEGATE,
-  CHECKED_EXPRESSION_ADDRESS,
+  EXPRESSION_NEGATE,
+  EXPRESSION_ADDRESS,
 
-  CHECKED_EXPRESSION_ADD,
-  CHECKED_EXPRESSION_SUBTRACT,
-  CHECKED_EXPRESSION_MULTIPLY,
-  CHECKED_EXPRESSION_DIVIDE,
-} CheckedExpressionKind;
-struct CheckedExpression {
-  CheckedExpression* next;
-  CheckedExpressionKind kind;
+  EXPRESSION_ADD,
+  EXPRESSION_SUBTRACT,
+  EXPRESSION_MULTIPLY,
+  EXPRESSION_DIVIDE,
+} ExpressionKind;
+struct Expression {
+  ExpressionKind kind;
   SyntaxExpression* syntax; // ?
-  CheckedType* type;
-
+  Type* type;
   uint64_t integer; // INTEGER
   char* string; // STRING
   size_t length; // STRING
-  CheckedVariable* variable; // VARIABLE
-  CheckedFunction* function; // CALL
-  CheckedExpression* arguments; // SYSCALL, CALL?, SLICE
-  CheckedExpression* operand; // CONVERT, WRAP, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
-  CheckedExpression* index; // INDEX
-  CheckedExpression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
-  CheckedExpression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  Variable* variable; // VARIABLE
+  Function* function; // CALL
+  ExpressionList arguments; // SYSCALL, CALL, SLICE
+  Expression* operand; // CONVERT, WRAP, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  Expression* index; // INDEX
+  Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
 };
 
 typedef enum {
-  CHECKED_STATEMENT_BLOCK,
-  CHECKED_STATEMENT_VARIABLE,
-  CHECKED_STATEMENT_ASSIGNMENT,
-  CHECKED_STATEMENT_RETURN,
-  CHECKED_STATEMENT_EXPRESSION,
-} CheckedStatementKind;
-struct CheckedStatement {
-  CheckedStatement* next;
-  CheckedStatementKind kind;
+  STATEMENT_BLOCK,
+  STATEMENT_VARIABLE,
+  STATEMENT_ASSIGNMENT,
+  STATEMENT_RETURN,
+  STATEMENT_EXPRESSION,
+} StatementKind;
+struct Statement {
+  StatementKind kind;
   SyntaxStatement* syntax;
-  CheckedStatement* statements; // BLOCK?
-  CheckedVariable* variable; // VARIABLE
-  CheckedExpression* target; // ASSIGNMENT
-  CheckedExpression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION
+  StatementList statements; // BLOCK
+  Variable* variable; // VARIABLE
+  Expression* target; // ASSIGNMENT
+  Expression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION
 };
 
-struct CheckedFunction {
-  CheckedFunction* next;
+struct Function {
   SyntaxFunction* syntax;
   char* name;
-  CheckedVariable* parameters; // ?
-  CheckedVariable* locals; // ?
-  CheckedType* type;
-  CheckedStatement* body;
+  VariableList parameters;
+  VariableList locals;
+  Type* type;
+  Statement* body;
   int64_t return_offset; // Set by generator
 };
 
-struct CheckedProgram {
-  CheckedFunction* functions;
+struct Program {
+  FunctionList functions;
 };
 
-CheckedProgram* check(SyntaxProgram* program);
+Program* check(SyntaxProgram* program);

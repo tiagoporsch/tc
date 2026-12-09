@@ -4,6 +4,9 @@
 #include <stdint.h>
 
 typedef struct Token Token;
+
+typedef struct { Token* items; size_t count, capacity; } TokenList;
+
 typedef enum {
   TOKEN_KEYWORD,
   TOKEN_PUNCTUATION,
@@ -13,7 +16,6 @@ typedef enum {
   TOKEN_EOF,
 } TokenKind;
 struct Token {
-  Token* next;
   TokenKind kind;
   char* text;
 
@@ -22,4 +24,4 @@ struct Token {
   size_t length; // STRING
 };
 
-Token* tokenize(const char* path);
+TokenList tokenize(const char* path);

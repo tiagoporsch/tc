@@ -8,114 +8,92 @@
 #include "util.h"
 
 typedef struct Symbol Symbol;
+typedef struct Scope Scope;
+typedef struct Instance Instance;
+
+typedef struct { Symbol* items; size_t count, capacity; } SymbolList;
+typedef struct { Instance* items; size_t count, capacity; } InstanceList;
+
 typedef enum {
   SYMBOL_FUNCTION,
   SYMBOL_VARIABLE,
   SYMBOL_TYPE,
 } SymbolKind;
 struct Symbol {
-  Symbol* next;
   SymbolKind kind;
   char* name;
-
   SyntaxFunction* function; // FUNCTION
-  CheckedVariable* variable; // VARIABLE
-  CheckedType* type; // TYPE
+  Variable* variable; // VARIABLE
+  Type* type; // TYPE
 };
 
-typedef struct Scope Scope;
 struct Scope {
   Scope* parent;
-  Symbol* symbols;
+  Function* function;
+  SymbolList symbols;
 };
 
-typedef struct Instance Instance;
 struct Instance {
-  Instance* next;
   SyntaxFunction* syntax;
-  CheckedType** type_arguments;
-  CheckedFunction* function;
+  TypeList type_arguments;
+  Function* function;
 };
 
-static Scope* scope_global;
-static Scope* scope_current;
-static CheckedFunction* function_current;
+static InstanceList instances;
 
-static Instance* instances;
-static size_t instance_count;
-
-static Symbol* symbol_find(char* name) {
-  for (Scope* scope = scope_current; scope != nullptr; scope = scope->parent) {
-    for (Symbol* s = scope->symbols; s != nullptr; s = s->next) {
-      if (!strcmp(s->name, name)) {
-        return s;
-      }
-    }
-  }
+static Symbol* symbol_find(Scope* scope, char* name) {
+  for (; scope != nullptr; scope = scope->parent)
+    for (size_t i = 0; i < scope->symbols.count; i++)
+      if (!strcmp(scope->symbols.items[i].name, name))
+        return &scope->symbols.items[i];
   return nullptr;
 }
 
-static Symbol* symbol_declare(SymbolKind kind, char* name) {
-  if (symbol_find(name) != nullptr) {
+static Symbol* symbol_declare(Scope* scope, SymbolKind kind, char* name) {
+  if (symbol_find(scope, name) != nullptr)
     error("'%s' is already declared", name);
-  }
-
-  Symbol* symbol = calloc(1, sizeof(Symbol));
-  symbol->kind = kind;
-  symbol->name = name;
-  symbol->next = scope_current->symbols;
-  scope_current->symbols = symbol;
-  return symbol;
+  Symbol symbol = { .kind = kind, .name = name };
+  append(&scope->symbols, symbol);
+  return &scope->symbols.items[scope->symbols.count - 1];
 }
 
-static Symbol* symbol_lookup(char* name) {
-  Symbol* symbol = symbol_find(name);
-  if (symbol == nullptr) {
+static Symbol* symbol_lookup(Scope* scope, char* name) {
+  Symbol* symbol = symbol_find(scope, name);
+  if (symbol == nullptr)
     error("'%s' is not declared", name);
-  }
   return symbol;
 }
 
-static void scope_enter() {
-  Scope* scope = calloc(1, sizeof(Scope));
-  scope->parent = scope_current;
-  scope_current = scope;
-}
-
-static void scope_leave() {
-  scope_current = scope_current->parent;
-}
-
-static CheckedType* type_new(CheckedTypeKind kind, size_t size, CheckedType* base) {
-  CheckedType* type = calloc(1, sizeof(CheckedType));
+static Type* type_new(TypeKind kind, size_t size, Type* base) {
+  Type* type = calloc(1, sizeof(Type));
   type->kind = kind;
   type->size = size;
   type->base = base;
   return type;
 }
 
-static const char* type_name(CheckedType* type) {
+static const char* type_name(Type* type) {
   switch (type->kind) {
-  case CHECKED_TYPE_VOID:
+  case TYPE_VOID:
     return "void";
-  case CHECKED_TYPE_INTEGER: {
+  case TYPE_INTEGER: {
     char* integer = calloc(22, sizeof(char));
     sprintf(integer, "%c%zu", type->is_signed ? 'i' : 'u', type->size * 8);
     return integer;
   }
-  case CHECKED_TYPE_POINTER: {
+  case TYPE_POINTER: {
     const char* base = type_name(type->base);
     char* name = calloc(strlen(base) + 2, sizeof(char));
     sprintf(name, "*%s", base);
     return name;
   }
-  case CHECKED_TYPE_SLICE: {
+  case TYPE_SLICE: {
     const char* base = type_name(type->base);
     char* name = calloc(strlen(base) + 3, sizeof(char));
     sprintf(name, "[]%s", base);
     return name;
   }
-  case CHECKED_TYPE_OPTIONAL: {
+  case TYPE_OPTIONAL: {
     const char* base = type_name(type->base);
     char* name = calloc(strlen(base) + 2, sizeof(char));
     sprintf(name, "?%s", base);
@@ -125,85 +103,50 @@ static const char* type_name(CheckedType* type) {
   unreachable();
 }
 
-static bool type_equals(CheckedType* a, CheckedType* b) {
-  if (a->kind != b->kind) {
+static bool type_equals(Type* a, Type* b) {
+  if (a->kind != b->kind)
     return false;
-  }
   switch (a->kind) {
-  case CHECKED_TYPE_VOID:
+  case TYPE_VOID:
     return true;
-  case CHECKED_TYPE_INTEGER:
+  case TYPE_INTEGER:
     return a->size == b->size && a->is_signed == b->is_signed;
-  case CHECKED_TYPE_POINTER:
-  case CHECKED_TYPE_SLICE:
-  case CHECKED_TYPE_OPTIONAL:
+  case TYPE_POINTER:
+  case TYPE_SLICE:
+  case TYPE_OPTIONAL:
     return type_equals(a->base, b->base);
   }
   unreachable();
 }
 
-static size_t count_types(SyntaxType* types) {
-  size_t count = 0;
-  for (SyntaxType* t = types; t != nullptr; t = t->next) {
-    count++;
-  }
-  return count;
-}
-
-static size_t count_type_parameters(SyntaxTypeParameter* type_parameters) {
-  size_t count = 0;
-  for (SyntaxTypeParameter* p = type_parameters; p != nullptr; p = p->next) {
-    count++;
-  }
-  return count;
-}
-
-static size_t count_variables(CheckedVariable* variables) {
-  size_t count = 0;
-  for (CheckedVariable* v = variables; v != nullptr; v = v->next) {
-    count++;
-  }
-  return count;
-}
-
-static size_t count_expressions(CheckedExpression* expressions) {
-  size_t count = 0;
-  for (CheckedExpression* e = expressions; e != nullptr; e = e->next) {
-    count++;
-  }
-  return count;
-}
-
 // Return true if an expression is addressable, false otherwise.
-static bool addressable(CheckedExpression* expression) {
-  return expression->kind == CHECKED_EXPRESSION_VARIABLE
-    || expression->kind == CHECKED_EXPRESSION_DEREFERENCE
-    || expression->kind == CHECKED_EXPRESSION_INDEX;
+static bool addressable(Expression* expression) {
+  return expression->kind == EXPRESSION_VARIABLE
+    || expression->kind == EXPRESSION_DEREFERENCE
+    || expression->kind == EXPRESSION_INDEX;
 }
 
 // Coerce `expression` to type `target`, if it's not already.
 // Wraps it with a conversion if necessary and trivial.
 // Returns true if able to coerce or unnecessary, false otherwise.
-static bool coerce(CheckedExpression** expression, CheckedType* target) {
-  CheckedType* type = (*expression)->type;
+static bool coerce(Expression** expression, Type* target) {
+  Type* type = (*expression)->type;
 
-  if (type_equals(type, target)) {
+  if (type_equals(type, target))
     return true;
-  }
 
-  if (target->kind == CHECKED_TYPE_INTEGER) {
-    if ((*expression)->kind == CHECKED_EXPRESSION_INTEGER) {
+  if (target->kind == TYPE_INTEGER) {
+    if ((*expression)->kind == EXPRESSION_INTEGER) {
       size_t bits = target->size * 8 - target->is_signed;
       if (bits >= 64 || (*expression)->integer >> bits == 0) {
         (*expression)->type = target;
         return true;
       }
-    } else if (type->kind == CHECKED_TYPE_INTEGER) {
+    } else if (type->kind == TYPE_INTEGER) {
       if (target->size > type->size && (target->is_signed || !type->is_signed)) {
-        CheckedExpression* conversion = calloc(1, sizeof(CheckedExpression));
-        conversion->kind = CHECKED_EXPRESSION_CONVERT;
+        Expression* conversion = calloc(1, sizeof(Expression));
+        conversion->kind = EXPRESSION_CONVERT;
         conversion->type = target;
-        conversion->next = (*expression)->next;
         conversion->operand = *expression;
         *expression = conversion;
         return true;
@@ -211,15 +154,14 @@ static bool coerce(CheckedExpression** expression, CheckedType* target) {
     }
   }
 
-  if (target->kind == CHECKED_TYPE_OPTIONAL) {
-    if ((*expression)->kind == CHECKED_EXPRESSION_NULL) {
+  if (target->kind == TYPE_OPTIONAL) {
+    if ((*expression)->kind == EXPRESSION_NULL) {
       (*expression)->type = target;
       return true;
     } else if (coerce(expression, target->base)) {
-      CheckedExpression* conversion = calloc(1, sizeof(CheckedExpression));
-      conversion->kind = CHECKED_EXPRESSION_WRAP;
+      Expression* conversion = calloc(1, sizeof(Expression));
+      conversion->kind = EXPRESSION_WRAP;
       conversion->type = target;
-      conversion->next = (*expression)->next;
       conversion->operand = *expression;
       *expression = conversion;
       return true;
@@ -230,70 +172,64 @@ static bool coerce(CheckedExpression** expression, CheckedType* target) {
 }
 
 // Return true if a statement is guaranteed to return on every path, false otherwise.
-static bool terminates(CheckedStatement* statement) {
+static bool terminates(Statement* statement) {
   switch (statement->kind) {
-  case CHECKED_STATEMENT_BLOCK:
-    for (CheckedStatement* s = statement->statements; s != nullptr; s = s->next) {
-      if (terminates(s)) {
+  case STATEMENT_BLOCK:
+    for (size_t i = 0; i < statement->statements.count; i++)
+      if (terminates(statement->statements.items[i]))
         return true;
-      }
-    }
     return false;
-  case CHECKED_STATEMENT_RETURN:
+  case STATEMENT_RETURN:
     return true;
-  case CHECKED_STATEMENT_VARIABLE:
-  case CHECKED_STATEMENT_ASSIGNMENT:
-  case CHECKED_STATEMENT_EXPRESSION:
+  case STATEMENT_VARIABLE:
+  case STATEMENT_ASSIGNMENT:
+  case STATEMENT_EXPRESSION:
     return false;
   }
   unreachable();
 }
 
-static CheckedType* check_type(SyntaxType* syntax) {
+static Type* check_type(Scope* scope, SyntaxType* syntax) {
   switch (syntax->kind) {
   case SYNTAX_TYPE_NAME: {
-    Symbol* symbol = symbol_lookup(syntax->name);
-    if (symbol->kind != SYMBOL_TYPE) {
+    Symbol* symbol = symbol_lookup(scope, syntax->name);
+    if (symbol->kind != SYMBOL_TYPE)
       error("'%s' is not a type", syntax->name);
-    }
     return symbol->type;
   }
   case SYNTAX_TYPE_POINTER:
-    return type_new(CHECKED_TYPE_POINTER, 8, check_type(syntax->base));
+    return type_new(TYPE_POINTER, 8, check_type(scope, syntax->base));
   case SYNTAX_TYPE_SLICE:
-    return type_new(CHECKED_TYPE_SLICE, 16, check_type(syntax->base));
+    return type_new(TYPE_SLICE, 16, check_type(scope, syntax->base));
   case SYNTAX_TYPE_OPTIONAL: {
-    CheckedType* base = check_type(syntax->base);
-    return type_new(CHECKED_TYPE_OPTIONAL, 8 + base->size, base);
+    Type* base = check_type(scope, syntax->base);
+    return type_new(TYPE_OPTIONAL, 8 + base->size, base);
   }
   }
   unreachable();
 }
 
-static CheckedExpression* check_expression(SyntaxExpression* syntax);
+static Expression* check_expression(Scope* scope, SyntaxExpression* syntax);
 
-static CheckedExpression* check_expressions(SyntaxExpression* syntax) {
-  CheckedExpression head = {}, *tail = &head;
-  for (SyntaxExpression* e = syntax; e != nullptr; e = e->next) {
-    tail = tail->next = check_expression(e);
-  }
-  return head.next;
+static ExpressionList check_expressions(Scope* scope, SyntaxExpressionList syntax) {
+  ExpressionList expressions = {};
+  for (size_t i = 0; i < syntax.count; i++)
+    append(&expressions, check_expression(scope, syntax.items[i]));
+  return expressions;
 }
 
-static void check_expression_binary(CheckedExpression* expression) {
-  expression->left = check_expression(expression->syntax->left);
-  expression->right = check_expression(expression->syntax->right);
-  if (expression->left->type->kind != CHECKED_TYPE_INTEGER || expression->right->type->kind != CHECKED_TYPE_INTEGER) {
+static void check_expression_binary(Scope* scope, Expression* expression) {
+  expression->left = check_expression(scope, expression->syntax->left);
+  expression->right = check_expression(scope, expression->syntax->right);
+  if (expression->left->type->kind != TYPE_INTEGER || expression->right->type->kind != TYPE_INTEGER) {
     error("binary expression needs integer operands, but got %s and %s",
       type_name(expression->left->type), type_name(expression->right->type)
     );
   }
-  if (expression->left->kind == CHECKED_EXPRESSION_INTEGER) {
+  if (expression->left->kind == EXPRESSION_INTEGER)
     coerce(&expression->left, expression->right->type);
-  }
-  if (!coerce(&expression->right, expression->left->type)) {
+  if (!coerce(&expression->right, expression->left->type))
     coerce(&expression->left, expression->right->type);
-  }
   if (!type_equals(expression->left->type, expression->right->type)) {
     error("binary expression needs compatible integer operands, but got %s and %s",
       type_name(expression->left->type), type_name(expression->right->type)
@@ -302,145 +238,128 @@ static void check_expression_binary(CheckedExpression* expression) {
   expression->type = expression->left->type;
 }
 
-static CheckedFunction* check_function(SyntaxFunction* syntax, SyntaxType* type_arguments);
+static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxTypeList type_arguments);
 
-static CheckedExpression* check_expression(SyntaxExpression* syntax) {
-  CheckedExpression* expression = calloc(1, sizeof(CheckedExpression));
+static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
+  Expression* expression = calloc(1, sizeof(Expression));
   expression->syntax = syntax;
 
   switch (syntax->kind) {
   case SYNTAX_EXPRESSION_NULL:
-    expression->kind = CHECKED_EXPRESSION_NULL;
-    expression->type = type_new(CHECKED_TYPE_OPTIONAL, 8, type_new(CHECKED_TYPE_VOID, 0, nullptr));
+    expression->kind = EXPRESSION_NULL;
+    expression->type = type_new(TYPE_OPTIONAL, 8, type_new(TYPE_VOID, 0, nullptr));
     return expression;
   case SYNTAX_EXPRESSION_INTEGER:
-    expression->kind = CHECKED_EXPRESSION_INTEGER;
+    expression->kind = EXPRESSION_INTEGER;
     expression->integer = syntax->integer;
-    expression->type = symbol_lookup("i64")->type;
+    expression->type = symbol_lookup(scope, "i64")->type;
     return expression;
   case SYNTAX_EXPRESSION_STRING:
-    expression->kind = CHECKED_EXPRESSION_STRING;
+    expression->kind = EXPRESSION_STRING;
     expression->string = syntax->string;
     expression->length = syntax->length;
-    expression->type = type_new(CHECKED_TYPE_SLICE, 16, symbol_lookup("u8")->type);
+    expression->type = type_new(TYPE_SLICE, 16, symbol_lookup(scope, "u8")->type);
     return expression;
   case SYNTAX_EXPRESSION_IDENTIFIER: {
-    Symbol* symbol = symbol_lookup(syntax->name);
-    if (symbol->kind != SYMBOL_VARIABLE) {
+    Symbol* symbol = symbol_lookup(scope, syntax->name);
+    if (symbol->kind != SYMBOL_VARIABLE)
       error("'%s' is not a variable", syntax->name);
-    }
-    expression->kind = CHECKED_EXPRESSION_VARIABLE;
+    expression->kind = EXPRESSION_VARIABLE;
     expression->variable = symbol->variable;
     expression->type = symbol->variable->type;
     return expression;
   }
 
   case SYNTAX_EXPRESSION_CAST:
-    expression->kind = CHECKED_EXPRESSION_CONVERT;
-    expression->type = check_type(syntax->type);
-    expression->operand = check_expression(syntax->operand);
-    if (expression->operand->type->kind != CHECKED_TYPE_INTEGER || expression->type->kind != CHECKED_TYPE_INTEGER) {
+    expression->kind = EXPRESSION_CONVERT;
+    expression->type = check_type(scope, syntax->type);
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_INTEGER || expression->type->kind != TYPE_INTEGER)
       error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
-    }
     return expression;
   case SYNTAX_EXPRESSION_LENGTH:
-    expression->kind = CHECKED_EXPRESSION_LENGTH;
-    expression->operand = check_expression(syntax->operand);
-    if (expression->operand->type->kind != CHECKED_TYPE_SLICE) {
+    expression->kind = EXPRESSION_LENGTH;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_SLICE)
       error("'@len' needs a slice, but got %s", type_name(expression->operand->type));
-    }
-    expression->type = symbol_lookup("u64")->type;
+    expression->type = symbol_lookup(scope, "u64")->type;
     return expression;
   case SYNTAX_EXPRESSION_SIZE:
-    expression->kind = CHECKED_EXPRESSION_INTEGER;
-    expression->integer = check_type(syntax->type)->size;
-    expression->type = symbol_lookup("u64")->type;
+    expression->kind = EXPRESSION_INTEGER;
+    expression->integer = check_type(scope, syntax->type)->size;
+    expression->type = symbol_lookup(scope, "u64")->type;
     return expression;
   case SYNTAX_EXPRESSION_SLICE: {
-    expression->kind = CHECKED_EXPRESSION_SLICE;
-    expression->type = type_new(CHECKED_TYPE_SLICE, 16, check_type(syntax->type));
-    expression->arguments = check_expressions(syntax->arguments);
-    CheckedExpression* address = expression->arguments;
-    CheckedExpression* length = address->next;
-    if (address->type->kind != CHECKED_TYPE_INTEGER) {
+    expression->kind = EXPRESSION_SLICE;
+    expression->type = type_new(TYPE_SLICE, 16, check_type(scope, syntax->type));
+    expression->arguments = check_expressions(scope, syntax->arguments);
+    Expression* address = expression->arguments.items[0];
+    Expression* length = expression->arguments.items[1];
+    if (address->type->kind != TYPE_INTEGER)
       error("'@slice' needs an integer address, but got %s", type_name(address->type));
-    }
-    if (length->type->kind != CHECKED_TYPE_INTEGER) {
+    if (length->type->kind != TYPE_INTEGER)
       error("'@slice' needs an integer length, but got %s", type_name(length->type));
-    }
     return expression;
   }
   case SYNTAX_EXPRESSION_SYSCALL: {
-    expression->kind = CHECKED_EXPRESSION_SYSCALL;
-    expression->arguments = check_expressions(syntax->arguments);
-    size_t argument_count = 0;
-    for (CheckedExpression* a = expression->arguments; a != nullptr; a = a->next) {
-      if (++argument_count > 7) {
-        error("'@syscall' takes at most 7 arguments, but got %zu", argument_count);
-      }
-      if (a->type->kind != CHECKED_TYPE_INTEGER && a->type->kind != CHECKED_TYPE_POINTER) {
+    expression->kind = EXPRESSION_SYSCALL;
+    expression->arguments = check_expressions(scope, syntax->arguments);
+    if (expression->arguments.count > 7)
+      error("'@syscall' takes at most 7 arguments, but got %zu", expression->arguments.count);
+    for (size_t i = 0; i < expression->arguments.count; i++) {
+      Expression* a = expression->arguments.items[i];
+      if (a->type->kind != TYPE_INTEGER && a->type->kind != TYPE_POINTER)
         error("'@syscall' arguments must be integers or pointers, but got %s", type_name(a->type));
-      }
     }
-    expression->type = symbol_lookup("i64")->type;
+    expression->type = symbol_lookup(scope, "i64")->type;
     return expression;
   }
 
   case SYNTAX_EXPRESSION_UNWRAP:
-    expression->kind = CHECKED_EXPRESSION_UNWRAP;
-    expression->operand = check_expression(syntax->operand);
-    if (expression->operand->type->kind != CHECKED_TYPE_OPTIONAL) {
+    expression->kind = EXPRESSION_UNWRAP;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_OPTIONAL)
       error("'!' needs an optional, but got %s", type_name(expression->operand->type));
-    }
     expression->type = expression->operand->type->base;
     return expression;
   case SYNTAX_EXPRESSION_DEREFERENCE:
-    expression->kind = CHECKED_EXPRESSION_DEREFERENCE;
-    expression->operand = check_expression(syntax->operand);
-    if (expression->operand->type->kind != CHECKED_TYPE_POINTER) {
+    expression->kind = EXPRESSION_DEREFERENCE;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_POINTER)
       error("'.*' needs a pointer, but got %s", type_name(expression->operand->type));
-    }
     expression->type = expression->operand->type->base;
     return expression;
   case SYNTAX_EXPRESSION_INDEX:
-    expression->kind = CHECKED_EXPRESSION_INDEX;
-    expression->operand = check_expression(syntax->operand);
-    if (expression->operand->type->kind != CHECKED_TYPE_SLICE) {
+    expression->kind = EXPRESSION_INDEX;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_SLICE)
       error("'[]' needs a slice, but got %s", type_name(expression->operand->type));
-    }
-    expression->index = check_expression(syntax->index);
-    if (expression->index->type->kind != CHECKED_TYPE_INTEGER) {
+    expression->index = check_expression(scope, syntax->index);
+    if (expression->index->type->kind != TYPE_INTEGER)
       error("slice index must be an integer, but got %s", type_name(expression->index->type));
-    }
     expression->type = expression->operand->type->base;
     return expression;
   case SYNTAX_EXPRESSION_CALL: {
-    expression->kind = CHECKED_EXPRESSION_CALL;
-    if (syntax->callee->kind != SYNTAX_EXPRESSION_IDENTIFIER) {
+    expression->kind = EXPRESSION_CALL;
+    if (syntax->callee->kind != SYNTAX_EXPRESSION_IDENTIFIER)
       error("only functions can be called");
-    }
+
     char* name = syntax->callee->name;
-    Symbol* symbol = symbol_lookup(name);
-    if (symbol->kind != SYMBOL_FUNCTION) {
+    Symbol* symbol = symbol_lookup(scope, name);
+    if (symbol->kind != SYMBOL_FUNCTION)
       error("'%s' is not a function", name);
-    }
+    if (symbol->function->type_parameters.count != syntax->type_arguments.count)
+      error("'%s' takes %zu type arguments, but got %zu", name, symbol->function->type_parameters.count, syntax->type_arguments.count);
 
-    size_t type_parameter_count = count_type_parameters(symbol->function->type_parameters);
-    size_t type_argument_count = count_types(syntax->type_arguments);
-    if (type_parameter_count != type_argument_count) {
-      error("'%s' takes %zu type arguments, but got %zu", name, type_parameter_count, type_argument_count);
-    }
-    CheckedFunction* function = check_function(symbol->function, syntax->type_arguments);
-
-    expression->arguments = check_expressions(syntax->arguments);
-    size_t parameter_count = count_variables(function->parameters);
-    size_t argument_count = count_expressions(expression->arguments);
-    if (parameter_count != argument_count) {
+    Function* function = check_function(scope, symbol->function, syntax->type_arguments);
+    expression->arguments = check_expressions(scope, syntax->arguments);
+    size_t parameter_count = function->parameters.count;
+    size_t argument_count = expression->arguments.count;
+    if (parameter_count != argument_count)
       error("'%s' takes %zu arguments, but got %zu", name, parameter_count, argument_count);
-    }
-    CheckedVariable* parameter = function->parameters;
-    CheckedExpression** argument = &expression->arguments;
-    for (; *argument != nullptr; parameter = parameter->next, argument = &(*argument)->next) {
+    for (size_t i = 0; i < argument_count; i++) {
+      Variable* parameter = function->parameters.items[i];
+      Expression** argument = &expression->arguments.items[i];
       if (!coerce(argument, parameter->type)) {
         error("parameter '%s' of '%s' is %s, but the argument is %s",
           parameter->syntax->name, name, type_name(parameter->type), type_name((*argument)->type)
@@ -454,82 +373,74 @@ static CheckedExpression* check_expression(SyntaxExpression* syntax) {
   }
 
   case SYNTAX_EXPRESSION_NEGATE:
-    expression->kind = CHECKED_EXPRESSION_NEGATE;
-    expression->operand = check_expression(syntax->operand);
-    if (expression->operand->type->kind != CHECKED_TYPE_INTEGER) {
+    expression->kind = EXPRESSION_NEGATE;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_INTEGER)
       error("'-' needs an integer operand, but got %s", type_name(expression->operand->type));
-    }
     expression->type = expression->operand->type;
     return expression;
   case SYNTAX_EXPRESSION_ADDRESS:
-    expression->kind = CHECKED_EXPRESSION_ADDRESS;
-    expression->operand = check_expression(syntax->operand);
-    if (!addressable(expression->operand)) {
+    expression->kind = EXPRESSION_ADDRESS;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (!addressable(expression->operand))
       error("can't take the address of this expression");
-    }
-    expression->type = type_new(CHECKED_TYPE_POINTER, 8, expression->operand->type);
+    expression->type = type_new(TYPE_POINTER, 8, expression->operand->type);
     return expression;
 
   case SYNTAX_EXPRESSION_ADD:
-    expression->kind = CHECKED_EXPRESSION_ADD;
-    check_expression_binary(expression);
+    expression->kind = EXPRESSION_ADD;
+    check_expression_binary(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_SUBTRACT:
-    expression->kind = CHECKED_EXPRESSION_SUBTRACT;
-    check_expression_binary(expression);
+    expression->kind = EXPRESSION_SUBTRACT;
+    check_expression_binary(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_MULTIPLY:
-    expression->kind = CHECKED_EXPRESSION_MULTIPLY;
-    check_expression_binary(expression);
+    expression->kind = EXPRESSION_MULTIPLY;
+    check_expression_binary(scope, expression);
     return expression;
   case SYNTAX_EXPRESSION_DIVIDE:
-    expression->kind = CHECKED_EXPRESSION_DIVIDE;
-    check_expression_binary(expression);
+    expression->kind = EXPRESSION_DIVIDE;
+    check_expression_binary(scope, expression);
     return expression;
   }
   unreachable();
 }
 
-static CheckedStatement* check_statement(SyntaxStatement* syntax) {
-  CheckedStatement* statement = calloc(1, sizeof(CheckedStatement));
+static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
+  Statement* statement = calloc(1, sizeof(Statement));
   statement->syntax = syntax;
 
   switch (syntax->kind) {
   case SYNTAX_STATEMENT_BLOCK: {
-    statement->kind = CHECKED_STATEMENT_BLOCK;
-    scope_enter();
-    CheckedStatement head = {}, *tail = &head;
-    for (SyntaxStatement* s = syntax->statements; s != nullptr; s = s->next) {
-      tail = tail->next = check_statement(s);
-    }
-    statement->statements = head.next;
-    scope_leave();
+    statement->kind = STATEMENT_BLOCK;
+    Scope new_scope = { .parent = scope, .function = scope->function };
+    for (size_t i = 0; i < syntax->statements.count; i++)
+      append(&statement->statements, check_statement(&new_scope, syntax->statements.items[i]));
     return statement;
   }
   case SYNTAX_STATEMENT_VARIABLE: {
-    statement->kind = CHECKED_STATEMENT_VARIABLE;
-    CheckedVariable* variable = calloc(1, sizeof(CheckedVariable));
+    statement->kind = STATEMENT_VARIABLE;
+    Variable* variable = calloc(1, sizeof(Variable));
     variable->syntax = syntax->variable;
-    variable->type = check_type(syntax->variable->type);
+    variable->type = check_type(scope, syntax->variable->type);
     statement->variable = variable;
-    statement->expression = check_expression(syntax->expression);
+    statement->expression = check_expression(scope, syntax->expression);
     if (!coerce(&statement->expression, variable->type)) {
       error("variable '%s' is %s, but its initializer is %s",
         syntax->variable->name, type_name(variable->type), type_name(statement->expression->type)
       );
     }
-    symbol_declare(SYMBOL_VARIABLE, syntax->variable->name)->variable = variable;
-    variable->next = function_current->locals;
-    function_current->locals = variable;
+    symbol_declare(scope, SYMBOL_VARIABLE, syntax->variable->name)->variable = variable;
+    append(&scope->function->locals, variable);
     return statement;
   }
   case SYNTAX_STATEMENT_ASSIGNMENT:
-    statement->kind = CHECKED_STATEMENT_ASSIGNMENT;
-    statement->target = check_expression(syntax->target);
-    if (!addressable(statement->target)) {
+    statement->kind = STATEMENT_ASSIGNMENT;
+    statement->target = check_expression(scope, syntax->target);
+    if (!addressable(statement->target))
       error("can't assign to this expression");
-    }
-    statement->expression = check_expression(syntax->expression);
+    statement->expression = check_expression(scope, syntax->expression);
     if (!coerce(&statement->expression, statement->target->type)) {
       error("can't assign %s to %s",
         type_name(statement->expression->type), type_name(statement->target->type)
@@ -537,113 +448,93 @@ static CheckedStatement* check_statement(SyntaxStatement* syntax) {
     }
     return statement;
   case SYNTAX_STATEMENT_RETURN: {
-    statement->kind = CHECKED_STATEMENT_RETURN;
-    char* name = function_current->syntax->name;
+    statement->kind = STATEMENT_RETURN;
+    char* name = scope->function->syntax->name;
     if (syntax->expression == nullptr) {
-      if (function_current->type->kind != CHECKED_TYPE_VOID) {
-        error("function '%s' returns %s, but this returns void", name, type_name(function_current->type));
+      if (scope->function->type->kind != TYPE_VOID) {
+        error("function '%s' returns %s, but this returns void", name, type_name(scope->function->type));
       }
     } else {
-      statement->expression = check_expression(syntax->expression);
-      if (!coerce(&statement->expression, function_current->type)) {
+      statement->expression = check_expression(scope, syntax->expression);
+      if (!coerce(&statement->expression, scope->function->type)) {
         error("function '%s' returns %s, but this returns %s",
-          name, type_name(function_current->type), type_name(statement->expression->type)
+          name, type_name(scope->function->type), type_name(statement->expression->type)
         );
       }
     }
     return statement;
   }
   case SYNTAX_STATEMENT_EXPRESSION:
-    statement->kind = CHECKED_STATEMENT_EXPRESSION;
-    statement->expression = check_expression(syntax->expression);
+    statement->kind = STATEMENT_EXPRESSION;
+    statement->expression = check_expression(scope, syntax->expression);
     return statement;
   }
   unreachable();
 }
 
-static CheckedFunction* check_function(SyntaxFunction* syntax, SyntaxType* type_arguments) {
+static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxTypeList type_arguments) {
   // Resolve type arguments
-  size_t count = count_types(type_arguments);
-  CheckedType** arguments = calloc(count, sizeof(CheckedType*));
-  CheckedType** argument = arguments;
-  for (SyntaxType* t = type_arguments; t != nullptr; t = t->next) {
-    *argument++ = check_type(t);
-  }
+  TypeList arguments = {};
+  for (size_t i = 0; i < type_arguments.count; i++)
+    append(&arguments, check_type(scope, type_arguments.items[i]));
 
   // See if there's already an instance for this specification
-  for (Instance* i = instances; i != nullptr; i = i->next) {
-    if (i->syntax != syntax) {
+  for (size_t i = 0; i < instances.count; i++) {
+    Instance* instance = &instances.items[i];
+    if (instance->syntax != syntax)
       continue;
-    }
     bool equal = true;
-    for (size_t j = 0; j < count; j++) {
-      if (!type_equals(i->type_arguments[j], arguments[j])) {
+    for (size_t j = 0; j < arguments.count; j++) {
+      if (!type_equals(instance->type_arguments.items[j], arguments.items[j])) {
         equal = false;
         break;
       }
     }
-    if (equal) {
-      return i->function;
-    }
+    if (equal)
+      return instance->function;
   }
 
-  CheckedFunction* function = calloc(1, sizeof(CheckedFunction));
+  Function* function = calloc(1, sizeof(Function));
   function->syntax = syntax;
-  if (count == 0) {
+  if (arguments.count == 0) {
     function->name = syntax->name;
   } else {
     function->name = calloc(strlen(syntax->name) + 22, sizeof(char));
-    sprintf(function->name, "%s.%zu", syntax->name, ++instance_count);
+    sprintf(function->name, "%s.%zu", syntax->name, instances.count);
   }
 
   // Create the new instance under the global scope, not the caller's
-  Scope* caller_scope = scope_current;
-  CheckedFunction* caller_function = function_current;
-  scope_current = scope_global;
-  scope_enter();
+  Scope* global_scope = scope;
+  while (global_scope->parent != nullptr)
+    global_scope = global_scope->parent;
+  Scope new_scope = { .parent = global_scope, .function = function };
 
-  argument = arguments;
-  for (SyntaxTypeParameter* p = syntax->type_parameters; p != nullptr; p = p->next) {
-    symbol_declare(SYMBOL_TYPE, p->name)->type = *argument++;
+  for (size_t i = 0; i < arguments.count; i++)
+    symbol_declare(&new_scope, SYMBOL_TYPE, syntax->type_parameters.items[i]->name)->type = arguments.items[i];
+  if (syntax->type == nullptr)
+    function->type = type_new(TYPE_VOID, 0, nullptr);
+  else
+    function->type = check_type(&new_scope, syntax->type);
+  for (size_t i = 0; i < syntax->parameters.count; i++) {
+    Variable* parameter = calloc(1, sizeof(Variable));
+    parameter->syntax = syntax->parameters.items[i];
+    parameter->type = check_type(&new_scope, parameter->syntax->type);
+    symbol_declare(&new_scope, SYMBOL_VARIABLE, parameter->syntax->name)->variable = parameter;
+    append(&function->parameters, parameter);
   }
-
-  if (syntax->type == nullptr) {
-    function->type = type_new(CHECKED_TYPE_VOID, 0, nullptr);
-  } else {
-    function->type = check_type(syntax->type);
-  }
-  CheckedVariable head = {}, *tail = &head;
-  for (SyntaxVariable* p = syntax->parameters; p != nullptr; p = p->next) {
-    tail = tail->next = calloc(1, sizeof(CheckedVariable));
-    tail->syntax = p;
-    tail->type = check_type(p->type);
-    symbol_declare(SYMBOL_VARIABLE, p->name)->variable = tail;
-  }
-  function->parameters = head.next;
 
   // Add it to the cache before checking the body, so recursive calls find it.
-  Instance* instance = calloc(1, sizeof(Instance));
-  instance->syntax = syntax;
-  instance->type_arguments = arguments;
-  instance->function = function;
-  instance->next = instances;
-  instances = instance;
+  append(&instances, ((Instance) { syntax, arguments, function }));
 
-  function_current = function;
-  function->body = check_statement(syntax->body);
-  if (function->type->kind != CHECKED_TYPE_VOID && !terminates(function->body)) {
+  function->body = check_statement(&new_scope, syntax->body);
+  if (function->type->kind != TYPE_VOID && !terminates(function->body))
     error("function '%s' doesn't return a value on every path", syntax->name);
-  }
 
-  // Restore previous scope
-  scope_current = caller_scope;
-  function_current = caller_function;
   return function;
 }
 
-CheckedProgram* check(SyntaxProgram* syntax) {
-  scope_enter();
-  scope_global = scope_current;
+Program* check(SyntaxProgram* syntax) {
+  Scope scope = {};
 
   // Declare built-in integer types.
   static const struct {
@@ -655,31 +546,27 @@ CheckedProgram* check(SyntaxProgram* syntax) {
     { "u8", 1, false }, { "u16", 2, false }, { "u32", 4, false }, { "u64", 8, false },
   };
   for (size_t i = 0; i < countof(integer_types); i++) {
-    CheckedType* type = type_new(CHECKED_TYPE_INTEGER, integer_types[i].size, nullptr);
+    Type* type = type_new(TYPE_INTEGER, integer_types[i].size, nullptr);
     type->is_signed = integer_types[i].is_signed;
-    symbol_declare(SYMBOL_TYPE, integer_types[i].name)->type = type;
+    symbol_declare(&scope, SYMBOL_TYPE, integer_types[i].name)->type = type;
   }
 
   // Declare all functions.
-  for (SyntaxFunction* f = syntax->functions; f != nullptr; f = f->next) {
-    Symbol* symbol = symbol_declare(SYMBOL_FUNCTION, f->name);
-    symbol->function = f;
+  for (size_t i = 0; i < syntax->functions.count; i++) {
+    SyntaxFunction* function = syntax->functions.items[i];
+    symbol_declare(&scope, SYMBOL_FUNCTION, function->name)->function = function;
   }
 
   // Check every function without type parameters.
   // Generic functions are only checked when they're instantiated by a call.
-  for (SyntaxFunction* f = syntax->functions; f != nullptr; f = f->next) {
-    if (f->type_parameters == nullptr) {
-      check_function(f, nullptr);
-    }
+  for (size_t i = 0; i < syntax->functions.count; i++) {
+    SyntaxFunction* function = syntax->functions.items[i];
+    if (function->type_parameters.count == 0)
+      check_function(&scope, function, (SyntaxTypeList) {});
   }
 
-  CheckedProgram* program = calloc(1, sizeof(CheckedProgram));
-  for (Instance* i = instances; i != nullptr; i = i->next) {
-    i->function->next = program->functions;
-    program->functions = i->function;
-  }
-
-  scope_leave();
+  Program* program = calloc(1, sizeof(Program));
+  for (size_t i = 0; i < instances.count; i++)
+    append(&program->functions, instances.items[i].function);
   return program;
 }
