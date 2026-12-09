@@ -3,17 +3,40 @@
 T compiler. T is my own programming language.
 
 ```
-fn print(s: []u8): i64 {
-  return @syscall(1, 1, &s[0], @len(s));
+fn alloc<T>(n: u64): []T {
+  return @slice(T, @syscall(9, 0, n * @sizeof(T), 3, 34), n);
 }
 
-fn main(): i64 {
-  print("Hello, World!\n");
+fn open(path: []u8): ?i64 {
+  var descriptor: i64 = @syscall(2, &path[0], 0);
+  if (descriptor < 0) { return null; }
+  return descriptor;
+}
+
+fn read(descriptor: i64, buffer: []u8) {
+  @syscall(0, descriptor, &buffer[0], @len(buffer));
+}
+
+fn write(descriptor: i64, buffer: []u8) {
+  @syscall(1, descriptor, &buffer[0], @len(buffer));
+}
+
+fn main(): i32 {
+  var descriptor: ?i64 = open("quine.t\0");
+  if (descriptor == null) {
+    write(1, "error: failed to open file\n");
+    return 1;
+  }
+  var length: i64 = @syscall(8, descriptor!, 0, 2);
+  var buffer: []u8 = alloc.<u8>(@as(u64, length));
+  @syscall(8, descriptor!, 0, 0);
+  read(descriptor!, buffer);
+  write(1, buffer);
   return 0;
 }
 ```
 
-It has a [tree-sitter grammar](https://github.com/tiagoporsch/tree-sitter-t).
+Looks nicer with the [tree-sitter grammar](https://github.com/tiagoporsch/tree-sitter-t).
 
 ## Notes
 
