@@ -186,16 +186,20 @@ SyntaxExpression* parse_primary(Token** cursor) {
 SyntaxExpression* parse_postfix(Token** cursor) {
   SyntaxExpression* expression = parse_primary(cursor);
 
-  // TODO: This might have a few edge cases.
-  SyntaxTypeList type_arguments = {};
-
   while (true) {
-    if (optional(cursor, "(")) {
+    bool generic = peek(cursor, ".") && !strcmp((*cursor)[1].text, "<");
+    if (generic || optional(cursor, "(")) {
       SyntaxExpression* call = calloc(1, sizeof(SyntaxExpression));
       call->kind = SYNTAX_EXPRESSION_CALL;
       call->callee = expression;
-      call->type_arguments = type_arguments;
-      type_arguments = (SyntaxTypeList) {};
+      if (generic) {
+        expect(cursor, ".");
+        expect(cursor, "<");
+        do append(&call->type_arguments, parse_type(cursor));
+        while (optional(cursor, ","));
+        expect(cursor, ">");
+        expect(cursor, "(");
+      }
       if (!optional(cursor, ")")) {
         do append(&call->arguments, parse_expression(cursor));
         while (optional(cursor, ","));
@@ -216,15 +220,6 @@ SyntaxExpression* parse_postfix(Token** cursor) {
     }
 
     if (optional(cursor, ".")) {
-      if (optional(cursor, "<")) {
-        do append(&type_arguments, parse_type(cursor));
-        while (optional(cursor, ","));
-        expect(cursor, ">");
-        if (!peek(cursor, "("))
-          error("expected (");
-        continue;
-      }
-
       if (optional(cursor, "*")) {
         SyntaxExpression* dereference = calloc(1, sizeof(SyntaxExpression));
         dereference->kind = SYNTAX_EXPRESSION_DEREFERENCE;
@@ -269,45 +264,38 @@ SyntaxExpression* parse_unary(Token** cursor) {
   return parse_postfix(cursor);
 }
 
-// unary (('*' | '/') unary)*
-SyntaxExpression* parse_multiplicative(Token** cursor) {
+// unary (operator binary)*
+SyntaxExpression* parse_binary(Token** cursor, int minimum) {
+  static const struct {
+    char* text;
+    int precedence;
+    SyntaxExpressionKind kind;
+  } operators[] = {
+    { "*", 2, SYNTAX_EXPRESSION_MULTIPLY },
+    { "/", 2, SYNTAX_EXPRESSION_DIVIDE },
+    { "+", 1, SYNTAX_EXPRESSION_ADD },
+    { "-", 1, SYNTAX_EXPRESSION_SUBTRACT },
+  };
+
   SyntaxExpression* expression = parse_unary(cursor);
-
-  while (peek(cursor, "*") || peek(cursor, "/")) {
+  while (true) {
+    size_t i = 0;
+    while (i < countof(operators) && (operators[i].precedence < minimum || !peek(cursor, operators[i].text)))
+      i++;
+    if (i == countof(operators))
+      return expression;
+    (*cursor)++;
     SyntaxExpression* binary = calloc(1, sizeof(SyntaxExpression));
-    if (optional(cursor, "*"))
-      binary->kind = SYNTAX_EXPRESSION_MULTIPLY;
-    else if (optional(cursor, "/"))
-      binary->kind = SYNTAX_EXPRESSION_DIVIDE;
+    binary->kind = operators[i].kind;
     binary->left = expression;
-    binary->right = parse_unary(cursor);
+    binary->right = parse_binary(cursor, operators[i].precedence + 1);
     expression = binary;
   }
-
-  return expression;
 }
 
-// multiplicative (('+' | '-') multiplicative)*
-SyntaxExpression* parse_additive(Token** cursor) {
-  SyntaxExpression* expression = parse_multiplicative(cursor);
-
-  while (peek(cursor, "+") || peek(cursor, "-")) {
-    SyntaxExpression* binary = calloc(1, sizeof(SyntaxExpression));
-    if (optional(cursor, "+"))
-      binary->kind = SYNTAX_EXPRESSION_ADD;
-    else if (optional(cursor, "-"))
-      binary->kind = SYNTAX_EXPRESSION_SUBTRACT;
-    binary->left = expression;
-    binary->right = parse_multiplicative(cursor);
-    expression = binary;
-  }
-
-  return expression;
-}
-
-// additive
+// binary
 SyntaxExpression* parse_expression(Token** cursor) {
-  return parse_additive(cursor);
+  return parse_binary(cursor, 1);
 }
 
 // '{' statement* '}'
