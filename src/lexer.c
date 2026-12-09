@@ -41,7 +41,7 @@ TokenList tokenize(const char* path) {
       }
 
       TokenKind kind = TOKEN_IDENTIFIER;
-      static char* keywords[] = { "fn", "import", "null", "return", "var" };
+      static char* keywords[] = { "false", "fn", "import", "null", "return", "true", "var" };
       for (size_t i = 0; i < countof(keywords); i++) {
         if (strlen(keywords[i]) == (size_t) (cursor - start) && !strncmp(keywords[i], start, cursor - start)) {
           kind = TOKEN_KEYWORD;
@@ -80,6 +80,13 @@ TokenList tokenize(const char* path) {
     } else if (ispunct(*cursor)) {
       char* start = cursor;
       cursor++;
+      static char* punctuations[] = { "==", "!=", "<=", ">=" };
+      for (size_t i = 0; i < countof(punctuations); i++) {
+        if (!strncmp(punctuations[i], start, 2)) {
+          cursor++;
+          break;
+        }
+      }
       append(&tokens, token_new(TOKEN_PUNCTUATION, start, cursor));
     } else if (isdigit(*cursor)) {
       char* start = cursor;

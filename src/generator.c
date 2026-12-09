@@ -195,22 +195,43 @@ static void generate_expression(Expression* expression) {
     generate_expression(expression->right);
     emit("  pop %%rdi");
     emit("  pop %%rax");
+    bool is_signed = expression->left->type->is_signed;
     switch (expression->kind) {
-    case EXPRESSION_ADD:
-      emit("  add %%rdi, %%rax");
-      break;
-    case EXPRESSION_SUBTRACT:
-      emit("  sub %%rdi, %%rax");
-      break;
-    case EXPRESSION_MULTIPLY:
-      emit("  imul %%rdi, %%rax");
-      break;
-    default:
-      emit(expression->type->is_signed ? "  cqo\n  idiv %%rdi" : "  xor %%edx, %%edx\n  div %%rdi");
+    case EXPRESSION_ADD: emit("  add %%rdi, %%rax"); break;
+    case EXPRESSION_SUBTRACT: emit("  sub %%rdi, %%rax"); break;
+    case EXPRESSION_MULTIPLY: emit("  imul %%rdi, %%rax"); break;
+    case EXPRESSION_DIVIDE: emit(is_signed ? "  cqo\n  idiv %%rdi" : "  xor %%edx, %%edx\n  div %%rdi"); break;
+    default: unreachable();
     }
     truncate(expression->type->size, expression->type->is_signed);
     emit("  push %%rax");
     return;
+
+  case EXPRESSION_EQUAL:
+  case EXPRESSION_NOT_EQUAL:
+  case EXPRESSION_LESS:
+  case EXPRESSION_LESS_EQUAL:
+  case EXPRESSION_GREATER:
+  case EXPRESSION_GREATER_EQUAL: {
+    generate_expression(expression->left);
+    generate_expression(expression->right);
+    emit("  pop %%rdi");
+    emit("  pop %%rax");
+    emit("  cmp %%rdi, %%rax");
+    bool is_signed = expression->left->type->is_signed;
+    switch (expression->kind) {
+    case EXPRESSION_EQUAL: emit("  sete %%al"); break;
+    case EXPRESSION_NOT_EQUAL: emit("  setne %%al"); break;
+    case EXPRESSION_LESS: emit(is_signed ? "  setl %%al" : "  setb %%al"); break;
+    case EXPRESSION_LESS_EQUAL: emit(is_signed ? "  setle %%al" : "  setbe %%al"); break;
+    case EXPRESSION_GREATER: emit(is_signed ? "  setg %%al" : "  seta %%al"); break;
+    case EXPRESSION_GREATER_EQUAL: emit(is_signed ? "  setge %%al" : "  setae %%al"); break;
+    default: unreachable();
+    }
+    emit("  movzbl %%al, %%eax");
+    emit("  push %%rax");
+    return;
+  }
   }
 }
 

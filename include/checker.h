@@ -17,6 +17,7 @@ typedef struct { Function** items; size_t count, capacity; } FunctionList;
 
 typedef enum {
   TYPE_VOID,
+  TYPE_BOOL,
   TYPE_INTEGER,
   TYPE_POINTER,
   TYPE_SLICE,
@@ -36,29 +37,40 @@ struct Variable {
 };
 
 typedef enum {
+  // Primary expressions
   EXPRESSION_NULL,
   EXPRESSION_INTEGER,
   EXPRESSION_STRING,
   EXPRESSION_VARIABLE,
 
+  // Built-in expressions
   EXPRESSION_CONVERT,
   EXPRESSION_WRAP,
   EXPRESSION_LENGTH,
   EXPRESSION_SYSCALL,
   EXPRESSION_SLICE,
 
+  // Unary postfix expressions
   EXPRESSION_UNWRAP,
   EXPRESSION_DEREFERENCE,
   EXPRESSION_INDEX,
   EXPRESSION_CALL,
 
+  // Unary prefix expressions
   EXPRESSION_NEGATE,
   EXPRESSION_ADDRESS,
 
+  // Binary expressions
   EXPRESSION_ADD,
   EXPRESSION_SUBTRACT,
   EXPRESSION_MULTIPLY,
   EXPRESSION_DIVIDE,
+  EXPRESSION_EQUAL,
+  EXPRESSION_NOT_EQUAL,
+  EXPRESSION_LESS,
+  EXPRESSION_LESS_EQUAL,
+  EXPRESSION_GREATER,
+  EXPRESSION_GREATER_EQUAL,
 } ExpressionKind;
 struct Expression {
   ExpressionKind kind;
@@ -72,8 +84,8 @@ struct Expression {
   ExpressionList arguments; // SYSCALL, CALL, SLICE
   Expression* operand; // CONVERT, WRAP, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
   Expression* index; // INDEX
-  Expression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
-  Expression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  Expression* left; // Binary expressions
+  Expression* right; // Binary expressions
 };
 
 typedef enum {

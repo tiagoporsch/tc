@@ -131,6 +131,8 @@ SyntaxExpression* parse_builtin(Token** cursor) {
 // identifier
 // string
 // integer
+// 'true'
+// 'false'
 // 'null'
 SyntaxExpression* parse_primary(Token** cursor) {
   if (optional(cursor, "(")) {
@@ -173,6 +175,14 @@ SyntaxExpression* parse_primary(Token** cursor) {
     return expression;
   }
 
+  if (peek(cursor, "true") || peek(cursor, "false")) {
+    SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
+    expression->kind = SYNTAX_EXPRESSION_BOOLEAN;
+    expression->integer = peek(cursor, "true");
+    (*cursor)++;
+    return expression;
+  }
+
   error("expected an expression");
 }
 
@@ -191,7 +201,7 @@ SyntaxExpression* parse_postfix(Token** cursor) {
     if (generic || optional(cursor, "(")) {
       SyntaxExpression* call = calloc(1, sizeof(SyntaxExpression));
       call->kind = SYNTAX_EXPRESSION_CALL;
-      call->callee = expression;
+      call->operand = expression;
       if (generic) {
         expect(cursor, ".");
         expect(cursor, "<");
@@ -271,10 +281,16 @@ SyntaxExpression* parse_binary(Token** cursor, int minimum) {
     int precedence;
     SyntaxExpressionKind kind;
   } operators[] = {
-    { "*", 2, SYNTAX_EXPRESSION_MULTIPLY },
-    { "/", 2, SYNTAX_EXPRESSION_DIVIDE },
-    { "+", 1, SYNTAX_EXPRESSION_ADD },
-    { "-", 1, SYNTAX_EXPRESSION_SUBTRACT },
+    { "*", 3, SYNTAX_EXPRESSION_MULTIPLY },
+    { "/", 3, SYNTAX_EXPRESSION_DIVIDE },
+    { "+", 2, SYNTAX_EXPRESSION_ADD },
+    { "-", 2, SYNTAX_EXPRESSION_SUBTRACT },
+    { "==", 1, SYNTAX_EXPRESSION_EQUAL },
+    { "!=", 1, SYNTAX_EXPRESSION_NOT_EQUAL },
+    { "<", 1, SYNTAX_EXPRESSION_LESS },
+    { "<=", 1, SYNTAX_EXPRESSION_LESS_EQUAL },
+    { ">", 1, SYNTAX_EXPRESSION_GREATER },
+    { ">=", 1, SYNTAX_EXPRESSION_GREATER_EQUAL },
   };
 
   SyntaxExpression* expression = parse_unary(cursor);

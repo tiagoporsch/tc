@@ -20,6 +20,7 @@ tc = executable(
 )
 runner = find_program('tests/run.sh')
 foreach name : [
+  'booleans',
   'casts',
   'functions',
   'generics',

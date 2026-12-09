@@ -39,44 +39,55 @@ struct SyntaxTypeParameter {
 };
 
 typedef enum {
+  // Primary expressions
   SYNTAX_EXPRESSION_NULL,
+  SYNTAX_EXPRESSION_BOOLEAN,
   SYNTAX_EXPRESSION_INTEGER,
   SYNTAX_EXPRESSION_STRING,
   SYNTAX_EXPRESSION_IDENTIFIER,
 
+  // Built-in expressions
   SYNTAX_EXPRESSION_CAST,
   SYNTAX_EXPRESSION_LENGTH,
   SYNTAX_EXPRESSION_SYSCALL,
   SYNTAX_EXPRESSION_SIZE,
   SYNTAX_EXPRESSION_SLICE,
 
+  // Unary postfix expressions
   SYNTAX_EXPRESSION_UNWRAP,
   SYNTAX_EXPRESSION_DEREFERENCE,
   SYNTAX_EXPRESSION_INDEX,
   SYNTAX_EXPRESSION_CALL,
 
+  // Unary prefix expressions
   SYNTAX_EXPRESSION_NEGATE,
   SYNTAX_EXPRESSION_ADDRESS,
 
+  // Binary expressions
   SYNTAX_EXPRESSION_ADD,
   SYNTAX_EXPRESSION_SUBTRACT,
   SYNTAX_EXPRESSION_MULTIPLY,
   SYNTAX_EXPRESSION_DIVIDE,
+  SYNTAX_EXPRESSION_EQUAL,
+  SYNTAX_EXPRESSION_NOT_EQUAL,
+  SYNTAX_EXPRESSION_LESS,
+  SYNTAX_EXPRESSION_LESS_EQUAL,
+  SYNTAX_EXPRESSION_GREATER,
+  SYNTAX_EXPRESSION_GREATER_EQUAL,
 } SyntaxExpressionKind;
 struct SyntaxExpression {
   SyntaxExpressionKind kind;
-  uint64_t integer; // INTEGER
+  uint64_t integer; // BOOLEAN, INTEGER
   char* string; // STRING
   size_t length; // STRING
   char* name; // IDENTIFIER
   SyntaxType* type; // CAST, SIZE, SLICE
-  SyntaxExpression* callee; // CALL
   SyntaxTypeList type_arguments; // CALL
-  SyntaxExpressionList arguments; // SYSCALL, CALL, SLICE
-  SyntaxExpression* operand; // CAST, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  SyntaxExpressionList arguments; // SYSCALL, SLICE, CALL
+  SyntaxExpression* operand; // CAST, LENGTH, unary expressions
   SyntaxExpression* index; // INDEX
-  SyntaxExpression* left; // ADD, SUBTRACT, MULTIPLY, DIVIDE
-  SyntaxExpression* right; // ADD, SUBTRACT, MULTIPLY, DIVIDE
+  SyntaxExpression* left; // Binary expressions
+  SyntaxExpression* right; // Binary expressions
 };
 
 typedef enum {

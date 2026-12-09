@@ -64,10 +64,11 @@ static Symbol* symbol_lookup(Scope* scope, char* name) {
   return symbol;
 }
 
-static Type* type_new(TypeKind kind, size_t size, Type* base) {
+static Type* type_new(TypeKind kind, size_t size, bool is_signed, Type* base) {
   Type* type = calloc(1, sizeof(Type));
   type->kind = kind;
   type->size = size;
+  type->is_signed = is_signed;
   type->base = base;
   return type;
 }
@@ -76,6 +77,8 @@ static const char* type_name(Type* type) {
   switch (type->kind) {
   case TYPE_VOID:
     return "void";
+  case TYPE_BOOL:
+    return "bool";
   case TYPE_INTEGER: {
     char* integer = calloc(22, sizeof(char));
     sprintf(integer, "%c%zu", type->is_signed ? 'i' : 'u', type->size * 8);
@@ -108,6 +111,7 @@ static bool type_equals(Type* a, Type* b) {
     return false;
   switch (a->kind) {
   case TYPE_VOID:
+  case TYPE_BOOL:
     return true;
   case TYPE_INTEGER:
     return a->size == b->size && a->is_signed == b->is_signed;
@@ -135,14 +139,14 @@ static bool coerce(Expression** expression, Type* target) {
   if (type_equals(type, target))
     return true;
 
-  if (target->kind == TYPE_INTEGER) {
+  if (target->kind == TYPE_INTEGER && type->kind == TYPE_INTEGER) {
     if ((*expression)->kind == EXPRESSION_INTEGER) {
       size_t bits = target->size * 8 - target->is_signed;
       if (bits >= 64 || (*expression)->integer >> bits == 0) {
         (*expression)->type = target;
         return true;
       }
-    } else if (type->kind == TYPE_INTEGER) {
+    } else {
       if (target->size > type->size && (target->is_signed || !type->is_signed)) {
         Expression* conversion = calloc(1, sizeof(Expression));
         conversion->kind = EXPRESSION_CONVERT;
@@ -198,12 +202,12 @@ static Type* check_type(Scope* scope, SyntaxType* syntax) {
     return symbol->type;
   }
   case SYNTAX_TYPE_POINTER:
-    return type_new(TYPE_POINTER, 8, check_type(scope, syntax->base));
+    return type_new(TYPE_POINTER, 8, false, check_type(scope, syntax->base));
   case SYNTAX_TYPE_SLICE:
-    return type_new(TYPE_SLICE, 16, check_type(scope, syntax->base));
+    return type_new(TYPE_SLICE, 16, false, check_type(scope, syntax->base));
   case SYNTAX_TYPE_OPTIONAL: {
     Type* base = check_type(scope, syntax->base);
-    return type_new(TYPE_OPTIONAL, 8 + base->size, base);
+    return type_new(TYPE_OPTIONAL, 8 + base->size, false, base);
   }
   }
   unreachable();
@@ -247,7 +251,12 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
   switch (syntax->kind) {
   case SYNTAX_EXPRESSION_NULL:
     expression->kind = EXPRESSION_NULL;
-    expression->type = type_new(TYPE_OPTIONAL, 8, type_new(TYPE_VOID, 0, nullptr));
+    expression->type = type_new(TYPE_OPTIONAL, 8, false, type_new(TYPE_VOID, 0, false, nullptr));
+    return expression;
+  case SYNTAX_EXPRESSION_BOOLEAN:
+    expression->kind = EXPRESSION_INTEGER;
+    expression->integer = syntax->integer;
+    expression->type = symbol_lookup(scope, "bool")->type;
     return expression;
   case SYNTAX_EXPRESSION_INTEGER:
     expression->kind = EXPRESSION_INTEGER;
@@ -258,7 +267,7 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->kind = EXPRESSION_STRING;
     expression->string = syntax->string;
     expression->length = syntax->length;
-    expression->type = type_new(TYPE_SLICE, 16, symbol_lookup(scope, "u8")->type);
+    expression->type = type_new(TYPE_SLICE, 16, false, symbol_lookup(scope, "u8")->type);
     return expression;
   case SYNTAX_EXPRESSION_IDENTIFIER: {
     Symbol* symbol = symbol_lookup(scope, syntax->name);
@@ -291,7 +300,7 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     return expression;
   case SYNTAX_EXPRESSION_SLICE: {
     expression->kind = EXPRESSION_SLICE;
-    expression->type = type_new(TYPE_SLICE, 16, check_type(scope, syntax->type));
+    expression->type = type_new(TYPE_SLICE, 16, false, check_type(scope, syntax->type));
     expression->arguments = check_expressions(scope, syntax->arguments);
     Expression* address = expression->arguments.items[0];
     Expression* length = expression->arguments.items[1];
@@ -341,10 +350,10 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     return expression;
   case SYNTAX_EXPRESSION_CALL: {
     expression->kind = EXPRESSION_CALL;
-    if (syntax->callee->kind != SYNTAX_EXPRESSION_IDENTIFIER)
+    if (syntax->operand->kind != SYNTAX_EXPRESSION_IDENTIFIER)
       error("only functions can be called");
 
-    char* name = syntax->callee->name;
+    char* name = syntax->operand->name;
     Symbol* symbol = symbol_lookup(scope, name);
     if (symbol->kind != SYMBOL_FUNCTION)
       error("'%s' is not a function", name);
@@ -384,7 +393,7 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->operand = check_expression(scope, syntax->operand);
     if (!addressable(expression->operand))
       error("can't take the address of this expression");
-    expression->type = type_new(TYPE_POINTER, 8, expression->operand->type);
+    expression->type = type_new(TYPE_POINTER, 8, false, expression->operand->type);
     return expression;
 
   case SYNTAX_EXPRESSION_ADD:
@@ -402,6 +411,37 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
   case SYNTAX_EXPRESSION_DIVIDE:
     expression->kind = EXPRESSION_DIVIDE;
     check_expression_binary(scope, expression);
+    return expression;
+
+  case SYNTAX_EXPRESSION_EQUAL:
+    expression->kind = EXPRESSION_EQUAL;
+    check_expression_binary(scope, expression);
+    expression->type = symbol_lookup(scope, "bool")->type;
+    return expression;
+  case SYNTAX_EXPRESSION_NOT_EQUAL:
+    expression->kind = EXPRESSION_NOT_EQUAL;
+    check_expression_binary(scope, expression);
+    expression->type = symbol_lookup(scope, "bool")->type;
+    return expression;
+  case SYNTAX_EXPRESSION_LESS:
+    expression->kind = EXPRESSION_LESS;
+    check_expression_binary(scope, expression);
+    expression->type = symbol_lookup(scope, "bool")->type;
+    return expression;
+  case SYNTAX_EXPRESSION_LESS_EQUAL:
+    expression->kind = EXPRESSION_LESS_EQUAL;
+    check_expression_binary(scope, expression);
+    expression->type = symbol_lookup(scope, "bool")->type;
+    return expression;
+  case SYNTAX_EXPRESSION_GREATER:
+    expression->kind = EXPRESSION_GREATER;
+    check_expression_binary(scope, expression);
+    expression->type = symbol_lookup(scope, "bool")->type;
+    return expression;
+  case SYNTAX_EXPRESSION_GREATER_EQUAL:
+    expression->kind = EXPRESSION_GREATER_EQUAL;
+    check_expression_binary(scope, expression);
+    expression->type = symbol_lookup(scope, "bool")->type;
     return expression;
   }
   unreachable();
@@ -512,7 +552,7 @@ static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxType
   for (size_t i = 0; i < arguments.count; i++)
     symbol_declare(&new_scope, SYMBOL_TYPE, syntax->type_parameters.items[i]->name)->type = arguments.items[i];
   if (syntax->type == nullptr)
-    function->type = type_new(TYPE_VOID, 0, nullptr);
+    function->type = type_new(TYPE_VOID, 0, false, nullptr);
   else
     function->type = check_type(&new_scope, syntax->type);
   for (size_t i = 0; i < syntax->parameters.count; i++) {
@@ -536,29 +576,21 @@ static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxType
 Program* check(SyntaxProgram* syntax) {
   Scope scope = {};
 
-  // Declare built-in integer types.
-  static const struct {
-    char* name;
-    size_t size;
-    bool is_signed;
-  } integer_types[] = {
-    { "i8", 1, true }, { "i16", 2, true }, { "i32", 4, true }, { "i64", 8, true },
-    { "u8", 1, false }, { "u16", 2, false }, { "u32", 4, false }, { "u64", 8, false },
-  };
-  for (size_t i = 0; i < countof(integer_types); i++) {
-    Type* type = type_new(TYPE_INTEGER, integer_types[i].size, nullptr);
-    type->is_signed = integer_types[i].is_signed;
-    symbol_declare(&scope, SYMBOL_TYPE, integer_types[i].name)->type = type;
-  }
+  symbol_declare(&scope, SYMBOL_TYPE, "u8")->type = type_new(TYPE_INTEGER, 1, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i8")->type = type_new(TYPE_INTEGER, 1, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u16")->type = type_new(TYPE_INTEGER, 2, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i16")->type = type_new(TYPE_INTEGER, 2, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u32")->type = type_new(TYPE_INTEGER, 4, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i32")->type = type_new(TYPE_INTEGER, 4, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u64")->type = type_new(TYPE_INTEGER, 8, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i64")->type = type_new(TYPE_INTEGER, 8, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "bool")->type = type_new(TYPE_BOOL, 1, false, nullptr);
 
-  // Declare all functions.
   for (size_t i = 0; i < syntax->functions.count; i++) {
     SyntaxFunction* function = syntax->functions.items[i];
     symbol_declare(&scope, SYMBOL_FUNCTION, function->name)->function = function;
   }
 
-  // Check every function without type parameters.
-  // Generic functions are only checked when they're instantiated by a call.
   for (size_t i = 0; i < syntax->functions.count; i++) {
     SyntaxFunction* function = syntax->functions.items[i];
     if (function->type_parameters.count == 0)
