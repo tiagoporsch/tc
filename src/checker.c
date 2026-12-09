@@ -312,6 +312,25 @@ static void check_expression_arithmetic(Scope* scope, Expression* expression) {
 }
 
 static void check_expression_comparison(Scope* scope, Expression* expression) {
+  SyntaxExpression* left = expression->syntax->left;
+  SyntaxExpression* right = expression->syntax->right;
+  bool equality = expression->kind == EXPRESSION_EQUAL || expression->kind == EXPRESSION_NOT_EQUAL;
+  if (equality && (left->kind == SYNTAX_EXPRESSION_NULL || right->kind == SYNTAX_EXPRESSION_NULL)) {
+    Expression* tag = calloc(1, sizeof(Expression));
+    tag->kind = EXPRESSION_TAG;
+    tag->operand = check_expression(scope, left->kind == SYNTAX_EXPRESSION_NULL ? right : left);
+    if (tag->operand->type->kind != TYPE_OPTIONAL)
+      error("only optionals can be compared with null, but got %s", type_name(tag->operand->type));
+    tag->type = symbol_lookup(scope, "u64")->type;
+    Expression* zero = calloc(1, sizeof(Expression));
+    zero->kind = EXPRESSION_INTEGER;
+    zero->type = tag->type;
+    expression->left = tag;
+    expression->right = zero;
+    expression->type = symbol_lookup(scope, "bool")->type;
+    return;
+  }
+
   check_expression_binary(scope, expression);
   if (!is_constant(expression->left) && !is_constant(expression->right))
     if (!coerce(&expression->right, expression->left->type))

@@ -103,3 +103,80 @@ fn main(): i64 {
   s[1] = null;
   return @as(i64, s[0]!! + s[2]!!);
 }
+
+// case: null equals null
+// exit: 1
+fn main(): bool {
+  var a: ?i64 = null;
+  return a == null;
+}
+
+// case: a value doesn't equal null
+// exit: 1
+fn main(): bool {
+  var a: ?i64 = 0;
+  return a != null;
+}
+
+// case: null can be on either side
+// exit: 1
+fn main(): bool {
+  var a: ?u8 = 3;
+  return null != a;
+}
+
+// case: checking for null before unwrapping
+// exit: 5
+fn get(a: ?i64): i64 {
+  if (a == null) {
+    return 0;
+  }
+  return a!;
+}
+
+fn main(): i64 {
+  return get(null) + get(5);
+}
+
+// case: comparing optional slices with null
+// exit: 1
+fn main(): bool {
+  var s: ?[]u8 = "hello";
+  return s != null;
+}
+
+// case: comparing nested optionals with null
+// exit: 1
+fn main(): bool {
+  var a: ?i64 = null;
+  var b: ??i64 = a;
+  if (b != null) {
+    return b! == null;
+  }
+  return false;
+}
+
+// case: comparing optionals in memory with null
+// exit: 1
+fn main(): bool {
+  var s: []?u8 = @slice(?u8, @syscall(9, 0, 4096, 3, 34), 2);
+  s[0] = null;
+  s[1] = 0;
+  if (s[0] == null) {
+    return s[1] != null;
+  }
+  return false;
+}
+
+// case: only optionals can be compared with null
+// error: only optionals can be compared with null, but got i64
+fn main(): bool {
+  return 1 == null;
+}
+
+// case: null can't be ordered
+// error: binary expression needs integer operands, but got ?i64 and ?void
+fn main(): bool {
+  var a: ?i64 = 1;
+  return a < null;
+}

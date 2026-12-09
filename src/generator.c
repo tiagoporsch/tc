@@ -129,6 +129,14 @@ static void generate_expression(Expression* expression) {
     generate_expression(expression->operand);
     emit("  push $1");
     return;
+  case EXPRESSION_TAG:
+    // Keep only the tag, dropping the value beneath it.
+    generate_expression(expression->operand);
+    emit("  pop %%rax");
+    if (expression->operand->type->size > 8)
+      emit("  add $%" PRId64 ", %%rsp", align(expression->operand->type->size, 8) - 8);
+    emit("  push %%rax");
+    return;
   case EXPRESSION_LENGTH:
     // Drop the slice's pointer, leaving just its length.
     generate_expression(expression->operand);

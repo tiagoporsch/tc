@@ -46,6 +46,7 @@ typedef enum {
   // Built-in expressions
   EXPRESSION_CONVERT,
   EXPRESSION_WRAP,
+  EXPRESSION_TAG,
   EXPRESSION_LENGTH,
   EXPRESSION_SYSCALL,
   EXPRESSION_SLICE,
@@ -82,7 +83,7 @@ struct Expression {
   Variable* variable; // VARIABLE
   Function* function; // CALL
   ExpressionList arguments; // SYSCALL, CALL, SLICE
-  Expression* operand; // CONVERT, WRAP, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  Expression* operand; // CONVERT, WRAP, TAG, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
   Expression* index; // INDEX
   Expression* left; // Binary expressions
   Expression* right; // Binary expressions
