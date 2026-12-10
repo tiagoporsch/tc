@@ -98,14 +98,17 @@ typedef enum {
   SYNTAX_STATEMENT_RETURN,
   SYNTAX_STATEMENT_EXPRESSION,
   SYNTAX_STATEMENT_IF,
+  SYNTAX_STATEMENT_WHILE,
+  SYNTAX_STATEMENT_BREAK,
+  SYNTAX_STATEMENT_CONTINUE,
 } SyntaxStatementKind;
 struct SyntaxStatement {
   SyntaxStatementKind kind;
   SyntaxStatementList statements; // BLOCK
   SyntaxVariable* variable; // VARIABLE
   SyntaxExpression* target; // ASSIGNMENT
-  SyntaxExpression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION, IF
-  SyntaxStatement* then; // IF
+  SyntaxExpression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION, IF, WHILE
+  SyntaxStatement* then; // IF, WHILE
   SyntaxStatement* otherwise; // IF?
 };
 

@@ -337,6 +337,9 @@ SyntaxStatement* parse_statement_block(Token** cursor) {
 
 // block
 // 'if' '(' expression ')' block ('else' (block | if))?
+// 'while' '(' expression ')' block
+// 'break' ';'
+// 'continue' ';'
 // 'var' identifier ':' type '=' expression ';'
 // 'return' expression? ';'
 // expression ('=' expression)? ';'
@@ -354,6 +357,27 @@ SyntaxStatement* parse_statement(Token** cursor) {
     statement->then = parse_statement_block(cursor);
     if (optional(cursor, "else"))
       statement->otherwise = peek(cursor, "if") ? parse_statement(cursor) : parse_statement_block(cursor);
+    return statement;
+  }
+
+  if (optional(cursor, "while")) {
+    statement->kind = SYNTAX_STATEMENT_WHILE;
+    expect(cursor, "(");
+    statement->expression = parse_expression(cursor);
+    expect(cursor, ")");
+    statement->then = parse_statement_block(cursor);
+    return statement;
+  }
+
+  if (optional(cursor, "break")) {
+    statement->kind = SYNTAX_STATEMENT_BREAK;
+    expect(cursor, ";");
+    return statement;
+  }
+
+  if (optional(cursor, "continue")) {
+    statement->kind = SYNTAX_STATEMENT_CONTINUE;
+    expect(cursor, ";");
     return statement;
   }
 

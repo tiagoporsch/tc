@@ -32,6 +32,7 @@ struct Symbol {
 struct Scope {
   Scope* parent;
   Function* function;
+  bool in_loop;
   SymbolList symbols;
 };
 
@@ -249,6 +250,9 @@ static bool terminates(Statement* statement) {
   case STATEMENT_VARIABLE:
   case STATEMENT_ASSIGNMENT:
   case STATEMENT_EXPRESSION:
+  case STATEMENT_WHILE:
+  case STATEMENT_BREAK:
+  case STATEMENT_CONTINUE:
     return false;
   }
   unreachable();
@@ -564,7 +568,7 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
   switch (syntax->kind) {
   case SYNTAX_STATEMENT_BLOCK: {
     statement->kind = STATEMENT_BLOCK;
-    Scope new_scope = { .parent = scope, .function = scope->function };
+    Scope new_scope = { .parent = scope, .function = scope->function, .in_loop = scope->in_loop };
     for (size_t i = 0; i < syntax->statements.count; i++)
       append(&statement->statements, check_statement(&new_scope, syntax->statements.items[i]));
     return statement;
@@ -626,6 +630,25 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
     statement->then = check_statement(scope, syntax->then);
     if (syntax->otherwise != nullptr)
       statement->otherwise = check_statement(scope, syntax->otherwise);
+    return statement;
+  case SYNTAX_STATEMENT_WHILE: {
+    statement->kind = STATEMENT_WHILE;
+    statement->expression = check_expression(scope, syntax->expression);
+    if (statement->expression->type->kind != TYPE_BOOL)
+      error("'while' needs a bool condition, but got %s", type_name(statement->expression->type));
+    Scope new_scope = { .parent = scope, .function = scope->function, .in_loop = true };
+    statement->then = check_statement(&new_scope, syntax->then);
+    return statement;
+  }
+  case SYNTAX_STATEMENT_BREAK:
+    statement->kind = STATEMENT_BREAK;
+    if (!scope->in_loop)
+      error("'break' needs to be inside a loop");
+    return statement;
+  case SYNTAX_STATEMENT_CONTINUE:
+    statement->kind = STATEMENT_CONTINUE;
+    if (!scope->in_loop)
+      error("'continue' needs to be inside a loop");
     return statement;
   }
   unreachable();

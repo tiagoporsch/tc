@@ -8,6 +8,7 @@
 
 static FILE* assembly_output;
 static size_t label_count;
+static size_t current_loop_id;
 
 __attribute__((format(printf, 1, 2)))
 static void emit(char* format, ...) {
@@ -296,6 +297,27 @@ static void generate_statement(Function* function, Statement* statement) {
     emit(".L.end.%zu:", id);
     return;
   }
+  case STATEMENT_WHILE: {
+    size_t id = label_count++;
+    emit(".L.loop.%zu:", id);
+    generate_expression(statement->expression);
+    emit("  pop %%rax");
+    emit("  test %%rax, %%rax");
+    emit("  jz .L.end.%zu", id);
+    size_t outer_loop_id = current_loop_id;
+    current_loop_id = id;
+    generate_statement(function, statement->then);
+    current_loop_id = outer_loop_id;
+    emit("  jmp .L.loop.%zu", id);
+    emit(".L.end.%zu:", id);
+    return;
+  }
+  case STATEMENT_BREAK:
+    emit("  jmp .L.end.%zu", current_loop_id);
+    return;
+  case STATEMENT_CONTINUE:
+    emit("  jmp .L.loop.%zu", current_loop_id);
+    return;
   }
 }
 

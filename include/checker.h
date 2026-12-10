@@ -97,6 +97,9 @@ typedef enum {
   STATEMENT_RETURN,
   STATEMENT_EXPRESSION,
   STATEMENT_IF,
+  STATEMENT_WHILE,
+  STATEMENT_BREAK,
+  STATEMENT_CONTINUE,
 } StatementKind;
 struct Statement {
   StatementKind kind;
@@ -104,8 +107,8 @@ struct Statement {
   StatementList statements; // BLOCK
   Variable* variable; // VARIABLE
   Expression* target; // ASSIGNMENT
-  Expression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION, IF
-  Statement* then; // IF
+  Expression* expression; // VARIABLE, ASSIGNMENT, RETURN?, EXPRESSION, IF, WHILE
+  Statement* then; // IF, WHILE
   Statement* otherwise; // IF?
 };
 

@@ -40,11 +40,15 @@ TokenList tokenize(const char* path) {
       while (isalnum(*cursor) || *cursor == '_') {
         cursor++;
       }
+      size_t length = cursor - start;
 
       TokenKind kind = TOKEN_IDENTIFIER;
-      static char* keywords[] = { "else", "false", "fn", "if", "import", "null", "return", "true", "var" };
+      static char* keywords[] = {
+        "break", "continue", "else", "false", "fn", "if", "import", "null", "return",
+        "true", "var", "while",
+      };
       for (size_t i = 0; i < countof(keywords); i++) {
-        if (strlen(keywords[i]) == (size_t) (cursor - start) && !strncmp(keywords[i], start, cursor - start)) {
+        if (strlen(keywords[i]) == length && !strncmp(keywords[i], start, length)) {
           kind = TOKEN_KEYWORD;
           break;
         }

@@ -33,6 +33,7 @@ foreach name : [
   'slices',
   'syntax',
   'syscall',
+  'while',
 ]
   test(
     name,
