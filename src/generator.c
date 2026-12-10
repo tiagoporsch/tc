@@ -160,12 +160,18 @@ static void generate_expression(Expression* expression) {
     return;
 
   case EXPRESSION_UNWRAP:
-    // Pop the tag, leaving the value. Unwrapping null crashes.
+  case EXPRESSION_TRY:
+    // Pop the tag, leaving the value. On null, unwrapping crashes and trying returns null.
     generate_expression(expression->operand);
     emit("  pop %%rax");
     emit("  test %%rax, %%rax");
     emit("  jnz 1f");
-    emit("  ud2");
+    if (expression->kind == EXPRESSION_UNWRAP) {
+      emit("  ud2");
+    } else {
+      emit("  mov %%rax, %" PRId64 "(%%rbp)", expression->function->return_offset);
+      emit("  jmp .L.return.%s", expression->function->name);
+    }
     emit("1:");
     return;
   case EXPRESSION_CALL: {

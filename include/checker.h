@@ -53,6 +53,7 @@ typedef enum {
 
   // Unary postfix expressions
   EXPRESSION_UNWRAP,
+  EXPRESSION_TRY,
   EXPRESSION_DEREFERENCE,
   EXPRESSION_INDEX,
   EXPRESSION_CALL,
@@ -81,9 +82,9 @@ struct Expression {
   char* string; // STRING
   size_t length; // STRING
   Variable* variable; // VARIABLE
-  Function* function; // CALL
+  Function* function; // CALL, TRY
   ExpressionList arguments; // SYSCALL, CALL, SLICE
-  Expression* operand; // CONVERT, WRAP, TAG, LENGTH, UNWRAP, DEREFERENCE, INDEX, NEGATE, ADDRESS
+  Expression* operand; // CONVERT, WRAP, TAG, LENGTH, UNWRAP, TRY, DEREFERENCE, INDEX, NEGATE, ADDRESS
   Expression* index; // INDEX
   Expression* left; // Binary expressions
   Expression* right; // Binary expressions

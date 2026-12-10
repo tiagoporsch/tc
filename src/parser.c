@@ -193,6 +193,7 @@ SyntaxExpression* parse_expression_primary(Token** cursor) {
 //   '[' expression ']'
 //   '.' '*'
 //   '!'
+//   '?'
 SyntaxExpression* parse_expression_postfix(Token** cursor) {
   SyntaxExpression* expression = parse_expression_primary(cursor);
 
@@ -246,6 +247,14 @@ SyntaxExpression* parse_expression_postfix(Token** cursor) {
       unwrap->kind = SYNTAX_EXPRESSION_UNWRAP;
       unwrap->operand = expression;
       expression = unwrap;
+      continue;
+    }
+
+    if (optional(cursor, "?")) {
+      SyntaxExpression* try = calloc(1, sizeof(SyntaxExpression));
+      try->kind = SYNTAX_EXPRESSION_TRY;
+      try->operand = expression;
+      expression = try;
       continue;
     }
 

@@ -180,3 +180,64 @@ fn main(): bool {
   var a: ?i64 = 1;
   return a < null;
 }
+
+// case: '?' unwraps a value
+// exit: 6
+fn double(a: ?i64): ?i64 {
+  return a? * 2;
+}
+
+fn main(): i64 {
+  return double(3)!;
+}
+
+// case: '?' returns null
+// exit: 1
+fn double(a: ?i64): ?i64 {
+  return a? * 2;
+}
+
+fn main(): bool {
+  return double(null) == null;
+}
+
+// case: '?' in the middle of an expression drops what was pushed
+// exit: 7
+fn add(a: i64, b: i64): i64 {
+  return a + b;
+}
+
+fn sum(a: ?i64, b: ?i64): ?i64 {
+  return add(1, a? + add(2, b?));
+}
+
+fn main(): i64 {
+  if (sum(null, 1) != null) { return 0; }
+  if (sum(1, null) != null) { return 0; }
+  return sum(1, 3)!;
+}
+
+// case: '?' on optional slices
+// exit: 5
+fn first(s: ?[]u8): ?[]u8 {
+  var t: []u8 = s?;
+  return t;
+}
+
+fn main(): i64 {
+  if (first(null) != null) { return 0; }
+  return @as(i64, @len(first("hello")!));
+}
+
+// case: only optionals can be tried
+// error: '?' needs an optional, but got i64
+fn main(): ?i64 {
+  return 1?;
+}
+
+// case: '?' needs an optional return type
+// error: '?' needs function 'main' to return an optional, but it returns i64
+fn main(): i64 {
+  var a: ?i64 = 1;
+  return a?;
+}

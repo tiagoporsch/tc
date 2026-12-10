@@ -432,6 +432,19 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
       error("'!' needs an optional, but got %s", type_name(expression->operand->type));
     expression->type = expression->operand->type->base;
     return expression;
+  case SYNTAX_EXPRESSION_TRY:
+    expression->kind = EXPRESSION_TRY;
+    expression->operand = check_expression(scope, syntax->operand);
+    if (expression->operand->type->kind != TYPE_OPTIONAL)
+      error("'?' needs an optional, but got %s", type_name(expression->operand->type));
+    if (scope->function->type->kind != TYPE_OPTIONAL) {
+      error("'?' needs function '%s' to return an optional, but it returns %s",
+        scope->function->syntax->name, type_name(scope->function->type)
+      );
+    }
+    expression->type = expression->operand->type->base;
+    expression->function = scope->function;
+    return expression;
   case SYNTAX_EXPRESSION_DEREFERENCE:
     expression->kind = EXPRESSION_DEREFERENCE;
     expression->operand = check_expression(scope, syntax->operand);
