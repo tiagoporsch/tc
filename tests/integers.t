@@ -101,7 +101,7 @@ fn main(): i64 {
 }
 
 // case: integer literals must fit their type
-// error: variable 'x' is i8, but its initializer is i64
+// error: expected i8, but got i64
 fn main(): i64 {
   var x: i8 = 128;
   return 0;
@@ -123,13 +123,13 @@ fn main(): i64 {
 }
 
 // case: binary operands must have a common type
-// error: binary expression needs compatible integer operands, but got i8 and u64
+// error: needs compatible integer operands, but got i8 and u64
 fn main(): i64 {
   return @as(i8, 1) + @as(u64, 1);
 }
 
 // case: no implicit conversion between integer types
-// error: variable 'b' is i8, but its initializer is u8
+// error: expected i8, but got u8
 fn main(): i64 {
   var a: u8 = @as(u8, 1);
   var b: i8 = a;
@@ -159,7 +159,7 @@ fn main(): i64 {
 }
 
 // case: negative constants don't fit unsigned types
-// error: variable 'x' is u8, but its initializer is i64
+// error: expected u8, but got i64
 fn main(): i64 {
   var x: u8 = -1;
   return 0;

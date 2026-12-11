@@ -14,13 +14,13 @@ static bool peek(Token** cursor, const char* text) {
 
 static void expect(Token** cursor, const char* text) {
   if (!peek(cursor, text))
-    error("expected %s", text);
+    error_at((*cursor)->location, "expected %s", text);
   (*cursor)++;
 }
 
 static char* expect_identifier(Token** cursor) {
   if ((*cursor)->kind != TOKEN_IDENTIFIER)
-    error("expected an identifier");
+    error_at((*cursor)->location, "expected an identifier");
   return (*cursor)++->text;
 }
 
@@ -37,6 +37,7 @@ static bool optional(Token** cursor, const char* text) {
 // identifier
 SyntaxType* parse_type(Token** cursor) {
   SyntaxType* type = calloc(1, sizeof(SyntaxType));
+  type->location = (*cursor)->location;
 
   if (optional(cursor, "[")) {
     expect(cursor, "]");
@@ -63,18 +64,20 @@ SyntaxType* parse_type(Token** cursor) {
     return type;
   }
 
-  error("expected a type");
+  error_at((*cursor)->location, "expected a type");
 }
 
 SyntaxExpression* parse_expression(Token** cursor);
 
-// 'as' '(' type ',' expression ')'
-// 'len' '(' expression ')'
-// 'sizeof' '(' type ')'
-// 'slice' '(' type ',' expression ',' expression ')'
-// 'syscall' '(' expression (',' expression)* ')'
+// '@' 'as' '(' type ',' expression ')'
+// '@' 'len' '(' expression ')'
+// '@' 'sizeof' '(' type ')'
+// '@' 'slice' '(' type ',' expression ',' expression ')'
+// '@' 'syscall' '(' expression (',' expression)* ')'
 SyntaxExpression* parse_expression_builtin(Token** cursor) {
   SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
+  expression->location = (*cursor)->location;
+  expect(cursor, "@");
 
   if (optional(cursor, "as")) {
     expression->kind = SYNTAX_EXPRESSION_CAST;
@@ -123,11 +126,11 @@ SyntaxExpression* parse_expression_builtin(Token** cursor) {
     return expression;
   }
 
-  error("unknown builtin '@%s'", expect_identifier(cursor));
+  error_at(expression->location, "unknown builtin");
 }
 
 // '(' expression ')'
-// '@' builtin
+// builtin
 // identifier
 // string
 // integer
@@ -141,19 +144,20 @@ SyntaxExpression* parse_expression_primary(Token** cursor) {
     return expression;
   }
 
-  if (optional(cursor, "@")) {
+  if (peek(cursor, "@")) {
     return parse_expression_builtin(cursor);
   }
 
+  SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
+  expression->location = (*cursor)->location;
+
   if ((*cursor)->kind == TOKEN_IDENTIFIER) {
-    SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_IDENTIFIER;
     expression->name = expect_identifier(cursor);
     return expression;
   }
 
   if ((*cursor)->kind == TOKEN_STRING) {
-    SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_STRING;
     expression->string = (*cursor)->string;
     expression->length = (*cursor)->length;
@@ -162,7 +166,6 @@ SyntaxExpression* parse_expression_primary(Token** cursor) {
   }
 
   if ((*cursor)->kind == TOKEN_INTEGER) {
-    SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_INTEGER;
     expression->integer = (*cursor)->integer;
     (*cursor)++;
@@ -170,20 +173,18 @@ SyntaxExpression* parse_expression_primary(Token** cursor) {
   }
 
   if (optional(cursor, "null")) {
-    SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_NULL;
     return expression;
   }
 
   if (peek(cursor, "true") || peek(cursor, "false")) {
-    SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_BOOLEAN;
     expression->integer = peek(cursor, "true");
     (*cursor)++;
     return expression;
   }
 
-  error("expected an expression");
+  error_at((*cursor)->location, "expected an expression");
 }
 
 // primary postfix*
@@ -198,10 +199,12 @@ SyntaxExpression* parse_expression_postfix(Token** cursor) {
   SyntaxExpression* expression = parse_expression_primary(cursor);
 
   while (true) {
+    Location location = (*cursor)->location;
     bool generic = peek(cursor, ".") && !strcmp((*cursor)[1].text, "<");
     if (generic || optional(cursor, "(")) {
       SyntaxExpression* call = calloc(1, sizeof(SyntaxExpression));
       call->kind = SYNTAX_EXPRESSION_CALL;
+      call->location = location;
       call->operand = expression;
       if (generic) {
         expect(cursor, ".");
@@ -223,6 +226,7 @@ SyntaxExpression* parse_expression_postfix(Token** cursor) {
     if (optional(cursor, "[")) {
       SyntaxExpression* index = calloc(1, sizeof(SyntaxExpression));
       index->kind = SYNTAX_EXPRESSION_INDEX;
+      index->location = location;
       index->operand = expression;
       index->index = parse_expression(cursor);
       expect(cursor, "]");
@@ -231,20 +235,19 @@ SyntaxExpression* parse_expression_postfix(Token** cursor) {
     }
 
     if (optional(cursor, ".")) {
-      if (optional(cursor, "*")) {
-        SyntaxExpression* dereference = calloc(1, sizeof(SyntaxExpression));
-        dereference->kind = SYNTAX_EXPRESSION_DEREFERENCE;
-        dereference->operand = expression;
-        expression = dereference;
-        continue;
-      }
-
-      error("expected < or *");
+      expect(cursor, "*");
+      SyntaxExpression* dereference = calloc(1, sizeof(SyntaxExpression));
+      dereference->kind = SYNTAX_EXPRESSION_DEREFERENCE;
+      dereference->location = location;
+      dereference->operand = expression;
+      expression = dereference;
+      continue;
     }
 
     if (optional(cursor, "!")) {
       SyntaxExpression* unwrap = calloc(1, sizeof(SyntaxExpression));
       unwrap->kind = SYNTAX_EXPRESSION_UNWRAP;
+      unwrap->location = location;
       unwrap->operand = expression;
       expression = unwrap;
       continue;
@@ -253,6 +256,7 @@ SyntaxExpression* parse_expression_postfix(Token** cursor) {
     if (optional(cursor, "?")) {
       SyntaxExpression* try = calloc(1, sizeof(SyntaxExpression));
       try->kind = SYNTAX_EXPRESSION_TRY;
+      try->location = location;
       try->operand = expression;
       expression = try;
       continue;
@@ -266,9 +270,12 @@ SyntaxExpression* parse_expression_postfix(Token** cursor) {
 // '&' unary
 // postfix
 SyntaxExpression* parse_expression_unary(Token** cursor) {
+  Location location = (*cursor)->location;
+
   if (optional(cursor, "-")) {
     SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_NEGATE;
+    expression->location = location;
     expression->operand = parse_expression_unary(cursor);
     return expression;
   }
@@ -276,6 +283,7 @@ SyntaxExpression* parse_expression_unary(Token** cursor) {
   if (optional(cursor, "&")) {
     SyntaxExpression* expression = calloc(1, sizeof(SyntaxExpression));
     expression->kind = SYNTAX_EXPRESSION_ADDRESS;
+    expression->location = location;
     expression->operand = parse_expression_unary(cursor);
     return expression;
   }
@@ -309,9 +317,9 @@ SyntaxExpression* parse_expression_binary(Token** cursor, int minimum) {
       i++;
     if (i == countof(operators))
       return expression;
-    (*cursor)++;
     SyntaxExpression* binary = calloc(1, sizeof(SyntaxExpression));
     binary->kind = operators[i].kind;
+    binary->location = (*cursor)++->location;
     binary->left = expression;
     binary->right = parse_expression_binary(cursor, operators[i].precedence + 1);
     expression = binary;
@@ -329,6 +337,7 @@ SyntaxStatement* parse_statement(Token** cursor);
 SyntaxStatement* parse_statement_block(Token** cursor) {
   SyntaxStatement* block = calloc(1, sizeof(SyntaxStatement));
   block->kind = SYNTAX_STATEMENT_BLOCK;
+  block->location = (*cursor)->location;
   expect(cursor, "{");
   while (!optional(cursor, "}"))
     append(&block->statements, parse_statement(cursor));
@@ -348,6 +357,7 @@ SyntaxStatement* parse_statement(Token** cursor) {
     return parse_statement_block(cursor);
 
   SyntaxStatement* statement = calloc(1, sizeof(SyntaxStatement));
+  statement->location = (*cursor)->location;
 
   if (optional(cursor, "if")) {
     statement->kind = SYNTAX_STATEMENT_IF;
@@ -384,6 +394,7 @@ SyntaxStatement* parse_statement(Token** cursor) {
   if (optional(cursor, "var")) {
     statement->kind = SYNTAX_STATEMENT_VARIABLE;
     statement->variable = calloc(1, sizeof(SyntaxVariable));
+    statement->variable->location = (*cursor)->location;
     statement->variable->name = expect_identifier(cursor);
     expect(cursor, ":");
     statement->variable->type = parse_type(cursor);
@@ -419,6 +430,7 @@ SyntaxStatement* parse_statement(Token** cursor) {
 // identifier ':' type
 SyntaxVariable* parse_parameter(Token** cursor) {
   SyntaxVariable* parameter = calloc(1, sizeof(SyntaxVariable));
+  parameter->location = (*cursor)->location;
   parameter->name = expect_identifier(cursor);
   expect(cursor, ":");
   parameter->type = parse_type(cursor);
@@ -430,10 +442,12 @@ static SyntaxFunction* parse_function(Token** cursor) {
   SyntaxFunction* function = calloc(1, sizeof(SyntaxFunction));
 
   expect(cursor, "fn");
+  function->location = (*cursor)->location;
   function->name = expect_identifier(cursor);
   if (optional(cursor, "<")) {
     do {
       SyntaxTypeParameter* parameter = calloc(1, sizeof(SyntaxTypeParameter));
+      parameter->location = (*cursor)->location;
       parameter->name = expect_identifier(cursor);
       append(&function->type_parameters, parameter);
     } while (optional(cursor, ","));
@@ -458,10 +472,11 @@ SyntaxProgram* parse(TokenList tokens) {
 
   Token** cursor = &tokens.items;
   while ((*cursor)->kind != TOKEN_EOF) {
-    if (peek(cursor, "fn"))
+    if (peek(cursor, "fn")) {
       append(&program->functions, parse_function(cursor));
-    else
-      error("expected a function");
+    } else {
+      error_at((*cursor)->location, "expected a function");
+    }
   }
 
   return program;

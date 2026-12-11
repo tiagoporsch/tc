@@ -48,7 +48,26 @@ fn main(): i64 {
 }
 
 // case: unknown builtin
-// error: unknown builtin '@foo'
+// error: unknown builtin
 fn main(): i64 {
   return @foo(1);
+}
+
+// case: lexer errors show the position
+// error: :4:   var s: []u8 = "\q";
+fn main(): i64 {
+  var s: []u8 = "\q";
+  return 0;
+}
+
+// case: parser errors show the position
+// error: :4:   return );
+fn main(): i64 {
+  return );
+}
+
+// case: checker errors show the position
+// error: :4:   return 1 + true;
+fn main(): i64 {
+  return 1 + true;
 }

@@ -95,7 +95,7 @@ fn main(): bool {
 }
 
 // case: comparison operands must have a common type
-// error: comparison needs compatible integer operands, but got i8 and u8
+// error: needs compatible integer operands, but got i8 and u8
 fn main(): bool {
   var x: i8 = -1;
   var y: u8 = 255;
@@ -103,7 +103,7 @@ fn main(): bool {
 }
 
 // case: compared constants must fit the other operand's type
-// error: comparison needs compatible integer operands, but got u8 and i64
+// error: needs compatible integer operands, but got u8 and i64
 fn main(): bool {
   var x: u8 = 0;
   return x == 256;
@@ -129,32 +129,32 @@ fn main(): bool {
 }
 
 // case: bools are not integers
-// error: variable 'x' is i64, but its initializer is bool
+// error: expected i64, but got bool
 fn main(): i64 {
   var x: i64 = true;
   return 0;
 }
 
 // case: no arithmetic on bools
-// error: binary expression needs integer operands, but got bool and i64
+// error: needs integer operands, but got bool and i64
 fn main(): i64 {
   return true + 1;
 }
 
 // case: comparisons don't chain
-// error: binary expression needs integer operands, but got bool and i64
+// error: needs integer operands, but got bool and i64
 fn main(): bool {
   return 1 < 2 < 3;
 }
 
 // case: bools can't be compared
-// error: binary expression needs integer operands, but got bool and bool
+// error: needs integer operands, but got bool and bool
 fn main(): bool {
   return true == true;
 }
 
 // case: bools can't be negated
-// error: '-' needs an integer operand, but got bool
+// error: needs an integer, but got bool
 fn main(): bool {
   return -true;
 }

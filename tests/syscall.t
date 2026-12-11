@@ -42,7 +42,7 @@ fn main(): i64 {
 }
 
 // case: too many arguments
-// error: '@syscall' takes at most 7 arguments, but got 8
+// error: takes at most 7 arguments, but got 8
 fn main(): i64 {
   return @syscall(1, 2, 3, 4, 5, 6, 7, 8);
 }
@@ -54,13 +54,13 @@ fn main(): i64 {
 }
 
 // case: slices aren't arguments
-// error: '@syscall' arguments must be integers or pointers, but got []u8
+// error: expected an integer or a pointer, but got []u8
 fn main(): i64 {
   return @syscall(1, 1, "a", 1);
 }
 
 // case: void isn't an argument
-// error: '@syscall' arguments must be integers or pointers, but got void
+// error: expected an integer or a pointer, but got void
 fn nothing() {}
 
 fn main(): i64 {

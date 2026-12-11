@@ -19,7 +19,16 @@
   (array)->items[(array)->count++] = (item); \
 } while (0)
 
+typedef struct {
+  const char* path;
+  const char* source;
+  const char* position;
+} Location;
+
 __attribute__((format(printf, 1, 2)))
 noreturn void error(const char* format, ...);
+
+__attribute__((format(printf, 2, 3)))
+noreturn void error_at(Location location, const char* format, ...);
 
 int64_t align(size_t value, size_t to);

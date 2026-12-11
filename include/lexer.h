@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "util.h"
+
 typedef struct Token Token;
 
 typedef struct { Token* items; size_t count, capacity; } TokenList;
@@ -18,6 +20,7 @@ typedef enum {
 struct Token {
   TokenKind kind;
   char* text;
+  Location location;
 
   int64_t integer; // INTEGER
   char* string; // STRING

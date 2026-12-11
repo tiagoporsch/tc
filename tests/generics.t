@@ -152,7 +152,7 @@ fn main(): i64 {
 }
 
 // case: errors in generic functions show up when they're used
-// error: function 'broken' returns i64, but this returns []u8
+// error: expected i64, but got []u8
 fn broken<T>(): T {
   return "not a T";
 }
@@ -162,7 +162,7 @@ fn main(): i64 {
 }
 
 // case: generic functions need type arguments
-// error: 'identity' takes 1 type arguments, but got 0
+// error: expected 1 type arguments, but got 0
 fn identity<T>(x: T): T {
   return x;
 }
@@ -172,7 +172,7 @@ fn main(): i64 {
 }
 
 // case: other functions take no type arguments
-// error: 'main' takes 0 type arguments, but got 1
+// error: expected 0 type arguments, but got 1
 fn main(): i64 {
   return main.<i64>();
 }
@@ -198,7 +198,7 @@ fn main(): i64 {
 }
 
 // case: arguments are checked against the instance
-// error: parameter 'x' of 'identity' is u8, but the argument is []u8
+// error: expected u8, but got []u8
 fn identity<T>(x: T): T {
   return x;
 }
@@ -208,14 +208,14 @@ fn main(): i64 {
 }
 
 // case: type names aren't values
-// error: 'u8' is not a variable
+// error: not a variable
 fn main(): i64 {
   var x: i64 = u8;
   return 0;
 }
 
 // case: type parameters only exist in their function
-// error: 'T' is not declared
+// error: not declared
 fn f(x: T) {}
 
 fn main(): i64 {
@@ -223,7 +223,7 @@ fn main(): i64 {
 }
 
 // case: only types can be used as types
-// error: 'main' is not a type
+// error: not a type
 fn main(): i64 {
   var x: main = 1;
   return 0;
@@ -236,7 +236,7 @@ fn main(): i64 {
 }
 
 // case: @slice needs an integer address
-// error: '@slice' needs an integer address, but got []u8
+// error: expected an integer, but got []u8
 fn main(): i64 {
   var s: []u8 = @slice(u8, "a", 1);
   return 0;

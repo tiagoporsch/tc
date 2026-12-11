@@ -11,7 +11,7 @@ fn main(): i64 {
 }
 
 // case: void can't be dereferenced
-// error: '.*' needs a pointer, but got void
+// error: needs a pointer, but got void
 fn nothing() {}
 
 fn main(): i64 {

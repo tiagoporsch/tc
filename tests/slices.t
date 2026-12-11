@@ -75,28 +75,28 @@ fn main(): i64 {
 }
 
 // case: slice type names in errors
-// error: variable 'x' is []u8, but its initializer is i64
+// error: expected []u8, but got i64
 fn main(): i64 {
   var x: []u8 = 1;
   return 0;
 }
 
 // case: slices of different element types don't mix
-// error: variable 'x' is []i64, but its initializer is []u8
+// error: expected []i64, but got []u8
 fn main(): i64 {
   var x: []i64 = "a";
   return 0;
 }
 
 // case: no arithmetic on slices
-// error: binary expression needs integer operands, but got []u8 and []u8
+// error: needs integer operands, but got []u8 and []u8
 fn main(): i64 {
   var a: []u8 = "a" + "b";
   return 0;
 }
 
 // case: @len needs a slice
-// error: '@len' needs a slice, but got i64
+// error: expected a slice, but got i64
 fn main(): i64 {
   return @as(i64, @len(1));
 }

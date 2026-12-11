@@ -81,7 +81,7 @@ fn main(): i64 {
 }
 
 // case: variables in branches are scoped to the branch
-// error: 'y' is not declared
+// error: not declared
 fn main(): i64 {
   if (true) {
     var y: i64 = 1;
@@ -104,7 +104,7 @@ fn main(): i64 {
 }
 
 // case: the condition must be a bool
-// error: 'if' needs a bool condition, but got i64
+// error: expected bool, but got i64
 fn main(): i64 {
   if (1) {
     return 1;
@@ -120,7 +120,7 @@ fn main(): i64 {
 }
 
 // case: an if without else doesn't return on every path
-// error: function 'main' doesn't return a value on every path
+// error: doesn't return a value on every path
 fn main(): i64 {
   if (true) {
     return 1;
@@ -138,7 +138,7 @@ fn main(): i64 {
 }
 
 // case: else if without a final else doesn't return on every path
-// error: function 'main' doesn't return a value on every path
+// error: doesn't return a value on every path
 fn main(): i64 {
   if (true) {
     return 1;

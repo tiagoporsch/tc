@@ -70,21 +70,21 @@ fn main(): i64 {
 }
 
 // case: only slices can be indexed
-// error: '[]' needs a slice, but got i64
+// error: needs a slice, but got i64
 fn main(): i64 {
   var a: i64 = 1;
   return a[0];
 }
 
 // case: the index must be an integer
-// error: slice index must be an integer, but got []u8
+// error: expected an integer, but got []u8
 fn main(): i64 {
   var s: []u8 = "a";
   return @as(i64, s[s]);
 }
 
 // case: elements have the slice's element type
-// error: variable 'x' is i8, but its initializer is u8
+// error: expected i8, but got u8
 fn main(): i64 {
   var s: []u8 = "a";
   var x: i8 = s[0];

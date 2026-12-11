@@ -25,16 +25,19 @@ typedef enum {
 } SyntaxTypeKind;
 struct SyntaxType {
   SyntaxTypeKind kind;
+  Location location;
   char* name; // NAME
   SyntaxType* base; // POINTER, SLICE, OPTIONAL
 };
 
 struct SyntaxVariable {
+  Location location;
   char* name;
   SyntaxType* type;
 };
 
 struct SyntaxTypeParameter {
+  Location location;
   char* name;
 };
 
@@ -78,6 +81,7 @@ typedef enum {
 } SyntaxExpressionKind;
 struct SyntaxExpression {
   SyntaxExpressionKind kind;
+  Location location;
   int64_t integer; // BOOLEAN, INTEGER
   char* string; // STRING
   size_t length; // STRING
@@ -104,6 +108,7 @@ typedef enum {
 } SyntaxStatementKind;
 struct SyntaxStatement {
   SyntaxStatementKind kind;
+  Location location;
   SyntaxStatementList statements; // BLOCK
   SyntaxVariable* variable; // VARIABLE
   SyntaxExpression* target; // ASSIGNMENT
@@ -113,6 +118,7 @@ struct SyntaxStatement {
 };
 
 struct SyntaxFunction {
+  Location location;
   char* name;
   SyntaxTypeParameterList type_parameters;
   SyntaxVariableList parameters;

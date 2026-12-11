@@ -87,7 +87,7 @@ fn main(): i64 {
 }
 
 // case: 'while' needs a bool condition
-// error: 'while' needs a bool condition, but got i64
+// error: expected bool, but got i64
 fn main(): i64 {
   while (1) {
   }
@@ -95,7 +95,7 @@ fn main(): i64 {
 }
 
 // case: a loop doesn't count as returning
-// error: function 'main' doesn't return a value on every path
+// error: doesn't return a value on every path
 fn main(): i64 {
   while (true) {
     return 1;
@@ -170,14 +170,14 @@ fn main(): i64 {
 }
 
 // case: break outside a loop
-// error: 'break' needs to be inside a loop
+// error: only allowed inside a loop
 fn main(): i64 {
   break;
   return 0;
 }
 
 // case: continue outside a loop
-// error: 'continue' needs to be inside a loop
+// error: only allowed inside a loop
 fn main(): i64 {
   if (true) {
     continue;

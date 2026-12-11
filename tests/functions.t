@@ -75,7 +75,7 @@ fn main(): i64 {
 }
 
 // case: void can't initialize a variable
-// error: variable 'x' is i64, but its initializer is void
+// error: expected i64, but got void
 fn nothing() {}
 
 fn main(): i64 {
@@ -84,7 +84,7 @@ fn main(): i64 {
 }
 
 // case: returning void from a non-void function
-// error: function 'main' returns i64, but this returns void
+// error: expected i64, but got void
 fn nothing() {}
 
 fn main(): i64 {
@@ -92,7 +92,7 @@ fn main(): i64 {
 }
 
 // case: bare return in a non-void function
-// error: function 'f' returns i64, but this returns void
+// error: missing a value of type i64
 fn f(): i64 {
   return;
 }
@@ -102,7 +102,7 @@ fn main(): i64 {
 }
 
 // case: returning a value from a void function
-// error: function 'f' returns void, but this returns i64
+// error: expected void, but got i64
 fn f() {
   return 1;
 }
@@ -112,7 +112,7 @@ fn main(): i64 {
 }
 
 // case: void can't be negated
-// error: '-' needs an integer operand, but got void
+// error: needs an integer, but got void
 fn nothing() {}
 
 fn main(): i64 {

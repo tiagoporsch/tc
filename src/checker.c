@@ -52,18 +52,18 @@ static Symbol* symbol_find(Scope* scope, char* name) {
   return nullptr;
 }
 
-static Symbol* symbol_declare(Scope* scope, SymbolKind kind, char* name) {
+static Symbol* symbol_declare(Scope* scope, SymbolKind kind, char* name, Location location) {
   if (symbol_find(scope, name) != nullptr)
-    error("'%s' is already declared", name);
+    error_at(location, "already declared");
   Symbol symbol = { .kind = kind, .name = name };
   append(&scope->symbols, symbol);
   return &scope->symbols.items[scope->symbols.count - 1];
 }
 
-static Symbol* symbol_lookup(Scope* scope, char* name) {
+static Symbol* symbol_lookup(Scope* scope, char* name, Location location) {
   Symbol* symbol = symbol_find(scope, name);
   if (symbol == nullptr)
-    error("'%s' is not declared", name);
+    error_at(location, "not declared");
   return symbol;
 }
 
@@ -165,7 +165,7 @@ static void fold(Expression* expression) {
     break;
   case EXPRESSION_DIVIDE:
     if (expression->right->integer == 0)
-      error("division by zero");
+      error_at(expression->syntax->location, "division by zero");
     overflow = expression->left->integer == INT64_MIN && expression->right->integer == -1;
     result = overflow ? 0 : expression->left->integer / expression->right->integer;
     break;
@@ -173,7 +173,7 @@ static void fold(Expression* expression) {
     unreachable();
   }
   if (overflow)
-    error("constant expression overflows i64");
+    error_at(expression->syntax->location, "constant expression overflows i64");
   expression->kind = EXPRESSION_INTEGER;
   expression->integer = result;
 }
@@ -261,9 +261,9 @@ static bool terminates(Statement* statement) {
 static Type* check_type(Scope* scope, SyntaxType* syntax) {
   switch (syntax->kind) {
   case SYNTAX_TYPE_NAME: {
-    Symbol* symbol = symbol_lookup(scope, syntax->name);
+    Symbol* symbol = symbol_lookup(scope, syntax->name, syntax->location);
     if (symbol->kind != SYMBOL_TYPE)
-      error("'%s' is not a type", syntax->name);
+      error_at(syntax->location, "not a type");
     return symbol->type;
   }
   case SYNTAX_TYPE_POINTER:
@@ -291,7 +291,7 @@ static void check_expression_binary(Scope* scope, Expression* expression) {
   expression->left = check_expression(scope, expression->syntax->left);
   expression->right = check_expression(scope, expression->syntax->right);
   if (expression->left->type->kind != TYPE_INTEGER || expression->right->type->kind != TYPE_INTEGER) {
-    error("binary expression needs integer operands, but got %s and %s",
+    error_at(expression->syntax->location, "needs integer operands, but got %s and %s",
       type_name(expression->left->type), type_name(expression->right->type)
     );
   }
@@ -306,7 +306,7 @@ static void check_expression_arithmetic(Scope* scope, Expression* expression) {
   if (!coerce(&expression->right, expression->left->type))
     coerce(&expression->left, expression->right->type);
   if (!type_equals(expression->left->type, expression->right->type)) {
-    error("binary expression needs compatible integer operands, but got %s and %s",
+    error_at(expression->syntax->location, "needs compatible integer operands, but got %s and %s",
       type_name(expression->left->type), type_name(expression->right->type)
     );
   }
@@ -320,18 +320,19 @@ static void check_expression_comparison(Scope* scope, Expression* expression) {
   SyntaxExpression* right = expression->syntax->right;
   bool equality = expression->kind == EXPRESSION_EQUAL || expression->kind == EXPRESSION_NOT_EQUAL;
   if (equality && (left->kind == SYNTAX_EXPRESSION_NULL || right->kind == SYNTAX_EXPRESSION_NULL)) {
+    SyntaxExpression* operand = left->kind == SYNTAX_EXPRESSION_NULL ? right : left;
     Expression* tag = calloc(1, sizeof(Expression));
     tag->kind = EXPRESSION_TAG;
-    tag->operand = check_expression(scope, left->kind == SYNTAX_EXPRESSION_NULL ? right : left);
+    tag->operand = check_expression(scope, operand);
     if (tag->operand->type->kind != TYPE_OPTIONAL)
-      error("only optionals can be compared with null, but got %s", type_name(tag->operand->type));
-    tag->type = symbol_lookup(scope, "u64")->type;
+      error_at(operand->location, "only optionals can be compared with null, but got %s", type_name(tag->operand->type));
+    tag->type = symbol_find(scope, "u64")->type;
     Expression* zero = calloc(1, sizeof(Expression));
     zero->kind = EXPRESSION_INTEGER;
     zero->type = tag->type;
     expression->left = tag;
     expression->right = zero;
-    expression->type = symbol_lookup(scope, "bool")->type;
+    expression->type = symbol_find(scope, "bool")->type;
     return;
   }
 
@@ -340,11 +341,11 @@ static void check_expression_comparison(Scope* scope, Expression* expression) {
     if (!coerce(&expression->right, expression->left->type))
       coerce(&expression->left, expression->right->type);
   if (!type_equals(expression->left->type, expression->right->type)) {
-    error("comparison needs compatible integer operands, but got %s and %s",
+    error_at(expression->syntax->location, "needs compatible integer operands, but got %s and %s",
       type_name(expression->left->type), type_name(expression->right->type)
     );
   }
-  expression->type = symbol_lookup(scope, "bool")->type;
+  expression->type = symbol_find(scope, "bool")->type;
 }
 
 static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxTypeList type_arguments);
@@ -361,23 +362,23 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
   case SYNTAX_EXPRESSION_BOOLEAN:
     expression->kind = EXPRESSION_INTEGER;
     expression->integer = syntax->integer;
-    expression->type = symbol_lookup(scope, "bool")->type;
+    expression->type = symbol_find(scope, "bool")->type;
     return expression;
   case SYNTAX_EXPRESSION_INTEGER:
     expression->kind = EXPRESSION_INTEGER;
     expression->integer = syntax->integer;
-    expression->type = symbol_lookup(scope, "i64")->type;
+    expression->type = symbol_find(scope, "i64")->type;
     return expression;
   case SYNTAX_EXPRESSION_STRING:
     expression->kind = EXPRESSION_STRING;
     expression->string = syntax->string;
     expression->length = syntax->length;
-    expression->type = type_new(TYPE_SLICE, 16, false, symbol_lookup(scope, "u8")->type);
+    expression->type = type_new(TYPE_SLICE, 16, false, symbol_find(scope, "u8")->type);
     return expression;
   case SYNTAX_EXPRESSION_IDENTIFIER: {
-    Symbol* symbol = symbol_lookup(scope, syntax->name);
+    Symbol* symbol = symbol_lookup(scope, syntax->name, syntax->location);
     if (symbol->kind != SYMBOL_VARIABLE)
-      error("'%s' is not a variable", syntax->name);
+      error_at(syntax->location, "not a variable");
     expression->kind = EXPRESSION_VARIABLE;
     expression->variable = symbol->variable;
     expression->type = symbol->variable->type;
@@ -389,19 +390,19 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->type = check_type(scope, syntax->type);
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_INTEGER || expression->type->kind != TYPE_INTEGER)
-      error("can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
+      error_at(syntax->location, "can't cast %s to %s", type_name(expression->operand->type), type_name(expression->type));
     return expression;
   case SYNTAX_EXPRESSION_LENGTH:
     expression->kind = EXPRESSION_LENGTH;
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_SLICE)
-      error("'@len' needs a slice, but got %s", type_name(expression->operand->type));
-    expression->type = symbol_lookup(scope, "u64")->type;
+      error_at(syntax->operand->location, "expected a slice, but got %s", type_name(expression->operand->type));
+    expression->type = symbol_find(scope, "u64")->type;
     return expression;
   case SYNTAX_EXPRESSION_SIZE:
     expression->kind = EXPRESSION_INTEGER;
     expression->integer = check_type(scope, syntax->type)->size;
-    expression->type = symbol_lookup(scope, "i64")->type;
+    expression->type = symbol_find(scope, "i64")->type;
     return expression;
   case SYNTAX_EXPRESSION_SLICE: {
     expression->kind = EXPRESSION_SLICE;
@@ -410,22 +411,22 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     Expression* address = expression->arguments.items[0];
     Expression* length = expression->arguments.items[1];
     if (address->type->kind != TYPE_INTEGER)
-      error("'@slice' needs an integer address, but got %s", type_name(address->type));
+      error_at(syntax->arguments.items[0]->location, "expected an integer, but got %s", type_name(address->type));
     if (length->type->kind != TYPE_INTEGER)
-      error("'@slice' needs an integer length, but got %s", type_name(length->type));
+      error_at(syntax->arguments.items[1]->location, "expected an integer, but got %s", type_name(length->type));
     return expression;
   }
   case SYNTAX_EXPRESSION_SYSCALL: {
     expression->kind = EXPRESSION_SYSCALL;
     expression->arguments = check_expressions(scope, syntax->arguments);
     if (expression->arguments.count > 7)
-      error("'@syscall' takes at most 7 arguments, but got %zu", expression->arguments.count);
+      error_at(syntax->location, "takes at most 7 arguments, but got %zu", expression->arguments.count);
     for (size_t i = 0; i < expression->arguments.count; i++) {
       Expression* a = expression->arguments.items[i];
       if (a->type->kind != TYPE_INTEGER && a->type->kind != TYPE_POINTER)
-        error("'@syscall' arguments must be integers or pointers, but got %s", type_name(a->type));
+        error_at(syntax->arguments.items[i]->location, "expected an integer or a pointer, but got %s", type_name(a->type));
     }
-    expression->type = symbol_lookup(scope, "i64")->type;
+    expression->type = symbol_find(scope, "i64")->type;
     return expression;
   }
 
@@ -433,17 +434,17 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->kind = EXPRESSION_UNWRAP;
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_OPTIONAL)
-      error("'!' needs an optional, but got %s", type_name(expression->operand->type));
+      error_at(syntax->location, "needs an optional, but got %s", type_name(expression->operand->type));
     expression->type = expression->operand->type->base;
     return expression;
   case SYNTAX_EXPRESSION_TRY:
     expression->kind = EXPRESSION_TRY;
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_OPTIONAL)
-      error("'?' needs an optional, but got %s", type_name(expression->operand->type));
+      error_at(syntax->location, "needs an optional, but got %s", type_name(expression->operand->type));
     if (scope->function->type->kind != TYPE_OPTIONAL) {
-      error("'?' needs function '%s' to return an optional, but it returns %s",
-        scope->function->syntax->name, type_name(scope->function->type)
+      error_at(syntax->location, "needs the function to return an optional, but it returns %s",
+        type_name(scope->function->type)
       );
     }
     expression->type = expression->operand->type->base;
@@ -453,43 +454,43 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->kind = EXPRESSION_DEREFERENCE;
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_POINTER)
-      error("'.*' needs a pointer, but got %s", type_name(expression->operand->type));
+      error_at(syntax->location, "needs a pointer, but got %s", type_name(expression->operand->type));
     expression->type = expression->operand->type->base;
     return expression;
   case SYNTAX_EXPRESSION_INDEX:
     expression->kind = EXPRESSION_INDEX;
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_SLICE)
-      error("'[]' needs a slice, but got %s", type_name(expression->operand->type));
+      error_at(syntax->location, "needs a slice, but got %s", type_name(expression->operand->type));
     expression->index = check_expression(scope, syntax->index);
     if (expression->index->type->kind != TYPE_INTEGER)
-      error("slice index must be an integer, but got %s", type_name(expression->index->type));
+      error_at(syntax->index->location, "expected an integer, but got %s", type_name(expression->index->type));
     expression->type = expression->operand->type->base;
     return expression;
   case SYNTAX_EXPRESSION_CALL: {
     expression->kind = EXPRESSION_CALL;
     if (syntax->operand->kind != SYNTAX_EXPRESSION_IDENTIFIER)
-      error("only functions can be called");
+      error_at(syntax->operand->location, "not a function");
 
     char* name = syntax->operand->name;
-    Symbol* symbol = symbol_lookup(scope, name);
+    Symbol* symbol = symbol_lookup(scope, name, syntax->operand->location);
     if (symbol->kind != SYMBOL_FUNCTION)
-      error("'%s' is not a function", name);
+      error_at(syntax->operand->location, "not a function");
     if (symbol->function->type_parameters.count != syntax->type_arguments.count)
-      error("'%s' takes %zu type arguments, but got %zu", name, symbol->function->type_parameters.count, syntax->type_arguments.count);
+      error_at(syntax->location, "expected %zu type arguments, but got %zu", symbol->function->type_parameters.count, syntax->type_arguments.count);
 
     Function* function = check_function(scope, symbol->function, syntax->type_arguments);
     expression->arguments = check_expressions(scope, syntax->arguments);
     size_t parameter_count = function->parameters.count;
     size_t argument_count = expression->arguments.count;
     if (parameter_count != argument_count)
-      error("'%s' takes %zu arguments, but got %zu", name, parameter_count, argument_count);
+      error_at(syntax->location, "expected %zu arguments, but got %zu", parameter_count, argument_count);
     for (size_t i = 0; i < argument_count; i++) {
       Variable* parameter = function->parameters.items[i];
       Expression** argument = &expression->arguments.items[i];
       if (!coerce(argument, parameter->type)) {
-        error("parameter '%s' of '%s' is %s, but the argument is %s",
-          parameter->syntax->name, name, type_name(parameter->type), type_name((*argument)->type)
+        error_at(syntax->arguments.items[i]->location, "expected %s, but got %s",
+          type_name(parameter->type), type_name((*argument)->type)
         );
       }
     }
@@ -503,7 +504,7 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->kind = EXPRESSION_NEGATE;
     expression->operand = check_expression(scope, syntax->operand);
     if (expression->operand->type->kind != TYPE_INTEGER)
-      error("'-' needs an integer operand, but got %s", type_name(expression->operand->type));
+      error_at(syntax->location, "needs an integer, but got %s", type_name(expression->operand->type));
     expression->type = expression->operand->type;
     if (is_constant(expression->operand))
       fold(expression);
@@ -512,7 +513,7 @@ static Expression* check_expression(Scope* scope, SyntaxExpression* syntax) {
     expression->kind = EXPRESSION_ADDRESS;
     expression->operand = check_expression(scope, syntax->operand);
     if (!is_addressable(expression->operand))
-      error("can't take the address of this expression");
+      error_at(syntax->operand->location, "can't take the address of this expression");
     expression->type = type_new(TYPE_POINTER, 8, false, expression->operand->type);
     return expression;
 
@@ -581,11 +582,11 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
     statement->variable = variable;
     statement->expression = check_expression(scope, syntax->expression);
     if (!coerce(&statement->expression, variable->type)) {
-      error("variable '%s' is %s, but its initializer is %s",
-        syntax->variable->name, type_name(variable->type), type_name(statement->expression->type)
+      error_at(syntax->expression->location, "expected %s, but got %s",
+        type_name(variable->type), type_name(statement->expression->type)
       );
     }
-    symbol_declare(scope, SYMBOL_VARIABLE, syntax->variable->name)->variable = variable;
+    symbol_declare(scope, SYMBOL_VARIABLE, syntax->variable->name, syntax->variable->location)->variable = variable;
     append(&scope->function->locals, variable);
     return statement;
   }
@@ -593,31 +594,29 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
     statement->kind = STATEMENT_ASSIGNMENT;
     statement->target = check_expression(scope, syntax->target);
     if (!is_addressable(statement->target))
-      error("can't assign to this expression");
+      error_at(syntax->target->location, "can't assign to this expression");
     statement->expression = check_expression(scope, syntax->expression);
     if (!coerce(&statement->expression, statement->target->type)) {
-      error("can't assign %s to %s",
-        type_name(statement->expression->type), type_name(statement->target->type)
+      error_at(syntax->expression->location, "expected %s, but got %s",
+        type_name(statement->target->type), type_name(statement->expression->type)
       );
     }
     return statement;
-  case SYNTAX_STATEMENT_RETURN: {
+  case SYNTAX_STATEMENT_RETURN:
     statement->kind = STATEMENT_RETURN;
-    char* name = scope->function->syntax->name;
     if (syntax->expression == nullptr) {
       if (scope->function->type->kind != TYPE_VOID) {
-        error("function '%s' returns %s, but this returns void", name, type_name(scope->function->type));
+        error_at(syntax->location, "missing a value of type %s", type_name(scope->function->type));
       }
     } else {
       statement->expression = check_expression(scope, syntax->expression);
       if (!coerce(&statement->expression, scope->function->type)) {
-        error("function '%s' returns %s, but this returns %s",
-          name, type_name(scope->function->type), type_name(statement->expression->type)
+        error_at(syntax->expression->location, "expected %s, but got %s",
+          type_name(scope->function->type), type_name(statement->expression->type)
         );
       }
     }
     return statement;
-  }
   case SYNTAX_STATEMENT_EXPRESSION:
     statement->kind = STATEMENT_EXPRESSION;
     statement->expression = check_expression(scope, syntax->expression);
@@ -626,7 +625,7 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
     statement->kind = STATEMENT_IF;
     statement->expression = check_expression(scope, syntax->expression);
     if (statement->expression->type->kind != TYPE_BOOL)
-      error("'if' needs a bool condition, but got %s", type_name(statement->expression->type));
+      error_at(syntax->expression->location, "expected bool, but got %s", type_name(statement->expression->type));
     statement->then = check_statement(scope, syntax->then);
     if (syntax->otherwise != nullptr)
       statement->otherwise = check_statement(scope, syntax->otherwise);
@@ -635,7 +634,7 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
     statement->kind = STATEMENT_WHILE;
     statement->expression = check_expression(scope, syntax->expression);
     if (statement->expression->type->kind != TYPE_BOOL)
-      error("'while' needs a bool condition, but got %s", type_name(statement->expression->type));
+      error_at(syntax->expression->location, "expected bool, but got %s", type_name(statement->expression->type));
     Scope new_scope = { .parent = scope, .function = scope->function, .in_loop = true };
     statement->then = check_statement(&new_scope, syntax->then);
     return statement;
@@ -643,12 +642,12 @@ static Statement* check_statement(Scope* scope, SyntaxStatement* syntax) {
   case SYNTAX_STATEMENT_BREAK:
     statement->kind = STATEMENT_BREAK;
     if (!scope->in_loop)
-      error("'break' needs to be inside a loop");
+      error_at(syntax->location, "only allowed inside a loop");
     return statement;
   case SYNTAX_STATEMENT_CONTINUE:
     statement->kind = STATEMENT_CONTINUE;
     if (!scope->in_loop)
-      error("'continue' needs to be inside a loop");
+      error_at(syntax->location, "only allowed inside a loop");
     return statement;
   }
   unreachable();
@@ -692,7 +691,7 @@ static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxType
   Scope new_scope = { .parent = global_scope, .function = function };
 
   for (size_t i = 0; i < arguments.count; i++)
-    symbol_declare(&new_scope, SYMBOL_TYPE, syntax->type_parameters.items[i]->name)->type = arguments.items[i];
+    symbol_declare(&new_scope, SYMBOL_TYPE, syntax->type_parameters.items[i]->name, syntax->type_parameters.items[i]->location)->type = arguments.items[i];
   if (syntax->type == nullptr)
     function->type = type_new(TYPE_VOID, 0, false, nullptr);
   else
@@ -701,7 +700,7 @@ static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxType
     Variable* parameter = calloc(1, sizeof(Variable));
     parameter->syntax = syntax->parameters.items[i];
     parameter->type = check_type(&new_scope, parameter->syntax->type);
-    symbol_declare(&new_scope, SYMBOL_VARIABLE, parameter->syntax->name)->variable = parameter;
+    symbol_declare(&new_scope, SYMBOL_VARIABLE, parameter->syntax->name, parameter->syntax->location)->variable = parameter;
     append(&function->parameters, parameter);
   }
 
@@ -710,7 +709,7 @@ static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxType
 
   function->body = check_statement(&new_scope, syntax->body);
   if (function->type->kind != TYPE_VOID && !terminates(function->body))
-    error("function '%s' doesn't return a value on every path", syntax->name);
+    error_at(syntax->location, "doesn't return a value on every path");
 
   return function;
 }
@@ -718,19 +717,19 @@ static Function* check_function(Scope* scope, SyntaxFunction* syntax, SyntaxType
 Program* check(SyntaxProgram* syntax) {
   Scope scope = {};
 
-  symbol_declare(&scope, SYMBOL_TYPE, "u8")->type = type_new(TYPE_INTEGER, 1, false, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "i8")->type = type_new(TYPE_INTEGER, 1, true, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "u16")->type = type_new(TYPE_INTEGER, 2, false, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "i16")->type = type_new(TYPE_INTEGER, 2, true, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "u32")->type = type_new(TYPE_INTEGER, 4, false, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "i32")->type = type_new(TYPE_INTEGER, 4, true, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "u64")->type = type_new(TYPE_INTEGER, 8, false, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "i64")->type = type_new(TYPE_INTEGER, 8, true, nullptr);
-  symbol_declare(&scope, SYMBOL_TYPE, "bool")->type = type_new(TYPE_BOOL, 1, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u8", (Location) {})->type = type_new(TYPE_INTEGER, 1, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i8", (Location) {})->type = type_new(TYPE_INTEGER, 1, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u16", (Location) {})->type = type_new(TYPE_INTEGER, 2, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i16", (Location) {})->type = type_new(TYPE_INTEGER, 2, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u32", (Location) {})->type = type_new(TYPE_INTEGER, 4, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i32", (Location) {})->type = type_new(TYPE_INTEGER, 4, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "u64", (Location) {})->type = type_new(TYPE_INTEGER, 8, false, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "i64", (Location) {})->type = type_new(TYPE_INTEGER, 8, true, nullptr);
+  symbol_declare(&scope, SYMBOL_TYPE, "bool", (Location) {})->type = type_new(TYPE_BOOL, 1, false, nullptr);
 
   for (size_t i = 0; i < syntax->functions.count; i++) {
     SyntaxFunction* function = syntax->functions.items[i];
-    symbol_declare(&scope, SYMBOL_FUNCTION, function->name)->function = function;
+    symbol_declare(&scope, SYMBOL_FUNCTION, function->name, function->location)->function = function;
   }
 
   for (size_t i = 0; i < syntax->functions.count; i++) {

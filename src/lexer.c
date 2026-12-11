@@ -8,9 +8,11 @@
 
 #include "util.h"
 
-static Token token_new(TokenKind kind, char* start, char* end) {
-  Token token = { .kind = kind, .text = calloc(end - start + 1, 1) };
-  memcpy(token.text, start, end - start);
+// Creates a token from location.position up to end.
+static Token token_new(TokenKind kind, Location location, const char* end) {
+  size_t length = end - location.position;
+  Token token = { .kind = kind, .text = calloc(length + 1, 1), .location = location };
+  memcpy(token.text, location.position, length);
   return token;
 }
 
@@ -28,7 +30,9 @@ TokenList tokenize(const char* path) {
 
   TokenList tokens = {};
   char* cursor = contents;
+  Location location = { .path = path, .source = contents };
   while (*cursor != '\0') {
+    location.position = cursor;
     if (isspace(*cursor)) {
       cursor++;
     } else if (cursor[0] == '/' && cursor[1] == '/') {
@@ -54,14 +58,14 @@ TokenList tokenize(const char* path) {
         }
       }
 
-      append(&tokens, token_new(kind, start, cursor));
+      append(&tokens, token_new(kind, location, cursor));
     } else if (*cursor == '"') {
-      char* start = cursor++;
+      cursor++;
       char* string = malloc(strlen(cursor) + 1);
       size_t length = 0;
       while (*cursor != '"') {
         if (*cursor == '\0' || *cursor == '\n') {
-          error("unterminated string literal");
+          error_at(location, "unterminated string literal");
         }
         char c = *cursor++;
         if (c == '\\') {
@@ -71,14 +75,14 @@ TokenList tokenize(const char* path) {
           case '0': c = '\0'; break;
           case '\\': c = '\\'; break;
           case '"': c = '"'; break;
-          default: error("invalid escape sequence");
+          default: error_at((Location) { path, contents, cursor - 2 }, "invalid escape sequence");
           }
         }
         string[length++] = c;
       }
       cursor++;
 
-      Token token = token_new(TOKEN_STRING, start, cursor);
+      Token token = token_new(TOKEN_STRING, location, cursor);
       token.string = string;
       token.length = length;
       append(&tokens, token);
@@ -92,24 +96,25 @@ TokenList tokenize(const char* path) {
           break;
         }
       }
-      append(&tokens, token_new(TOKEN_PUNCTUATION, start, cursor));
+      append(&tokens, token_new(TOKEN_PUNCTUATION, location, cursor));
     } else if (isdigit(*cursor)) {
       char* start = cursor;
       errno = 0;
       int64_t value = strtoll(cursor, &cursor, 10);
       if (cursor == start)
-        error("invalid integer constant");
+        error_at(location, "invalid integer constant");
       if (errno == ERANGE)
-        error("integer literal is too large");
+        error_at(location, "integer literal is too large");
 
-      Token token = token_new(TOKEN_INTEGER, start, cursor);
+      Token token = token_new(TOKEN_INTEGER, location, cursor);
       token.integer = value;
       append(&tokens, token);
     } else {
-      error("invalid token");
+      error_at(location, "unexpected character");
     }
   }
-  append(&tokens, token_new(TOKEN_EOF, cursor, cursor));
+  location.position = cursor;
+  append(&tokens, token_new(TOKEN_EOF, location, cursor));
 
   for (size_t i = 0; tokens.items[i].kind != TOKEN_EOF;) {
     Token* token = &tokens.items[i];
@@ -119,11 +124,11 @@ TokenList tokenize(const char* path) {
     }
 
     if (token[1].kind != TOKEN_STRING)
-      error("expected a string");
+      error_at(token[1].location, "expected a string");
     token[1].string[token[1].length] = '\0';
 
     if (strcmp(token[2].text, ";") != 0)
-      error("expected a ';'");
+      error_at(token[2].location, "expected ;");
 
     TokenList imported = tokenize(token[1].string);
     memmove(token, token + 3, (tokens.count - i - 3) * sizeof(Token));

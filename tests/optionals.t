@@ -57,20 +57,20 @@ fn main(): i64 {
 }
 
 // case: null is not an integer
-// error: variable 'a' is i64, but its initializer is ?void
+// error: expected i64, but got ?void
 fn main(): i64 {
   var a: i64 = null;
   return 0;
 }
 
 // case: only optionals can be unwrapped
-// error: '!' needs an optional, but got i64
+// error: needs an optional, but got i64
 fn main(): i64 {
   return 1!;
 }
 
 // case: optionals need unwrapping
-// error: function 'main' returns i64, but this returns ?i64
+// error: expected i64, but got ?i64
 fn main(): i64 {
   var a: ?i64 = 1;
   return a;
@@ -175,7 +175,7 @@ fn main(): bool {
 }
 
 // case: null can't be ordered
-// error: binary expression needs integer operands, but got ?i64 and ?void
+// error: needs integer operands, but got ?i64 and ?void
 fn main(): bool {
   var a: ?i64 = 1;
   return a < null;
@@ -230,13 +230,13 @@ fn main(): i64 {
 }
 
 // case: only optionals can be tried
-// error: '?' needs an optional, but got i64
+// error: needs an optional, but got i64
 fn main(): ?i64 {
   return 1?;
 }
 
 // case: '?' needs an optional return type
-// error: '?' needs function 'main' to return an optional, but it returns i64
+// error: needs the function to return an optional, but it returns i64
 fn main(): i64 {
   var a: ?i64 = 1;
   return a?;
