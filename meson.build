@@ -26,6 +26,7 @@ foreach name : [
   'generics',
   'hello',
   'if',
+  'imports',
   'indexing',
   'integers',
   'optionals',
@@ -39,5 +40,6 @@ foreach name : [
     name,
     runner,
     args: [ tc, files('tests' / name + '.t') ],
+    workdir: meson.current_source_dir() / 'tests',
   )
 endforeach

@@ -8,7 +8,8 @@
 
 #include "util.h"
 
-// Creates a token from location.position up to end.
+static struct { char** items; size_t count, capacity; } file_paths;
+
 static Token token_new(TokenKind kind, Location location, const char* end) {
   size_t length = end - location.position;
   Token token = { .kind = kind, .text = calloc(length + 1, 1), .location = location };
@@ -17,6 +18,11 @@ static Token token_new(TokenKind kind, Location location, const char* end) {
 }
 
 TokenList tokenize(const char* path) {
+  char* real_path = realpath(path, nullptr);
+  if (real_path == nullptr)
+    error("could not open file '%s'", path);
+  append(&file_paths, real_path);
+
   FILE* file = fopen(path, "r");
   if (file == nullptr)
     error("could not open file '%s'", path);
@@ -130,11 +136,22 @@ TokenList tokenize(const char* path) {
     if (strcmp(token[2].text, ";") != 0)
       error_at(token[2].location, "expected ;");
 
-    TokenList imported = tokenize(token[1].string);
+    char* import_path = realpath(token[1].string, nullptr);
+    if (import_path == nullptr)
+      error_at(token[1].location, "could not open file");
+
+    bool found = false;
+    for (size_t j = 0; j < file_paths.count; j++)
+      found = found || !strcmp(file_paths.items[j], import_path);
+
     memmove(token, token + 3, (tokens.count - i - 3) * sizeof(Token));
-    tokens.count -= 4;
-    for (size_t j = 0; j < imported.count; j++)
-      append(&tokens, imported.items[j]);
+    tokens.count -= 3;
+    if (!found) {
+      TokenList imported = tokenize(import_path);
+      tokens.count--;
+      for (size_t j = 0; j < imported.count; j++)
+        append(&tokens, imported.items[j]);
+    }
   }
 
   return tokens;
